@@ -278,8 +278,10 @@ func TestAdminCookiesAndSessions(t *testing.T) {
 	adm := map[string]string{"Authorization": "Bearer " + env.cfg.AdminKey}
 
 	rec := env.doJSON(http.MethodPost, "/admin/account/cookies", map[string]any{
-		"cookies": map[string]string{"hatch_sess": "abc123"},
-		"source":  "extension",
+		"source": "extension",
+		"cookies": []map[string]any{
+			{"name": "hatch_sess", "value": "abc123", "expirationDate": 1893456000},
+		},
 	}, adm, false)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("update cookies: %d %s", rec.Code, rec.Body.String())

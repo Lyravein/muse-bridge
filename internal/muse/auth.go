@@ -256,6 +256,13 @@ func NoiseSocketURL(vmID, hatchToken string) string {
 // name/value object, or an EditThisCookie JSON array. A missing or empty
 // hatch_sess is an auth rejection because no other cookie authenticates.
 func ParseCookiesInput(raw json.RawMessage) (map[string]string, map[string]int64, error) {
+	return parseCookiesInputDepth(raw, 0)
+}
+
+func parseCookiesInputDepth(raw json.RawMessage, depth int) (map[string]string, map[string]int64, error) {
+	if depth > 4 {
+		return nil, nil, errf(ErrAuthRejected, "cookie wrapper nested too deeply")
+	}
 	cookies := map[string]string{}
 	expires := map[string]int64{}
 	trimmed := bytes.TrimSpace(raw)
@@ -290,9 +297,20 @@ func ParseCookiesInput(raw json.RawMessage) (map[string]string, map[string]int64
 			return nil, nil, fmt.Errorf("muse: cookie object: %w", err)
 		}
 		if nested, ok := obj["cookies"]; ok {
-			if err := json.Unmarshal(nested, &obj); err != nil {
-				return nil, nil, fmt.Errorf("muse: nested cookies: %w", err)
+			nestedCookies, nestedExpires, err := parseCookiesInputDepth(nested, depth+1)
+			if err != nil {
+				return nil, nil, err
 			}
+			if nestedExpires == nil {
+				nestedExpires = map[string]int64{}
+			}
+			if exp, hasExp := obj["expires"]; hasExp {
+				_ = json.Unmarshal(exp, &nestedExpires)
+			}
+			if len(nestedExpires) == 0 {
+				nestedExpires = nil
+			}
+			return nestedCookies, nestedExpires, nil
 		}
 		for k, v := range obj {
 			if k == "expires" || k == "expirationDate" {

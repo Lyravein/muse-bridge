@@ -103,6 +103,27 @@ func TestParseCookiesInput_AllFormats(t *testing.T) {
 			t.Fatalf("err = %v, want ErrAuthRejected", err)
 		}
 	})
+
+	t.Run("extension envelope with cookie array", func(t *testing.T) {
+		cookies, expires, err := ParseCookiesInput(json.RawMessage(
+			`{"source":"extension","cookies":[{"name":"hatch_sess","value":"ext-tok","expirationDate":1893456000}]}`))
+		if err != nil {
+			t.Fatalf("ParseCookiesInput: %v", err)
+		}
+		if cookies["hatch_sess"] != "ext-tok" || expires["hatch_sess"] != 1893456000 {
+			t.Fatalf("cookies=%v expires=%v", cookies, expires)
+		}
+	})
+
+	t.Run("dashboard wrapper with cookie header string", func(t *testing.T) {
+		cookies, _, err := ParseCookiesInput(json.RawMessage(`{"cookies":"Cookie: hatch_sess=dash-tok; __Host-x=1"}`))
+		if err != nil {
+			t.Fatalf("ParseCookiesInput: %v", err)
+		}
+		if cookies["hatch_sess"] != "dash-tok" || cookies["__Host-x"] != "1" {
+			t.Fatalf("cookies = %v", cookies)
+		}
+	})
 }
 
 func TestAuthClient_RenewSessionAndWakeVM(t *testing.T) {
