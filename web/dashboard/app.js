@@ -66,9 +66,9 @@
     document.querySelectorAll(".tab-panel").forEach((panel) => {
       panel.classList.toggle("hidden", panel.id !== "panel-" + tabName);
     });
-    if (tabName === "sessions") loadSessions();
-    if (tabName === "logs") loadLogs();
-    if (tabName === "media") loadMedia();
+    if (tabName === "sessions") void loadSessions();
+    if (tabName === "logs") void loadLogs();
+    if (tabName === "media") void loadMedia();
   }
 
   function fmtTime(iso) {
@@ -156,7 +156,7 @@
               const errData = await dRes.json().catch(() => ({}));
               throw new Error((errData.error && errData.error.message) || "Gagal menghapus side chat.");
             }
-            loadSessions();
+            await loadSessions();
           } catch (e) {
             showAlert(e.message);
             delBtn.disabled = false;
@@ -278,7 +278,7 @@
           try {
             const dRes = await adminFetch("/admin/media/" + encodeURIComponent(item.name), { method: "DELETE" });
             if (!dRes.ok) throw new Error("Gagal menghapus gambar.");
-            loadMedia();
+            await loadMedia();
           } catch (e) {
             showAlert(e.message);
             del.disabled = false;
@@ -321,7 +321,7 @@
       adminKey = $("admin-key-input").value.trim();
       localStorage.setItem(STORAGE_KEY, adminKey);
       closeAuthModal();
-      loadOverview();
+      void loadOverview();
     });
 
     $("btn-wake").addEventListener("click", async () => {
@@ -474,7 +474,7 @@
   setTheme(localStorage.getItem(THEME_KEY) || "light");
   wireEvents();
   if (adminKey) {
-    loadOverview();
+    void loadOverview();
   } else {
     openAuthModal();
   }
