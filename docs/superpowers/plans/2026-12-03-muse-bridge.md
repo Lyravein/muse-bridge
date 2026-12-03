@@ -133,36 +133,36 @@
   - `func (m *Manager) PruneExpired(now time.Time) (int, error)`
   - `func PublicURL(r *http.Request, publicBase, filename string) string`
 
-- [ ] **Step 1: Write failing tests for `internal/store`**
+- [x] **Step 1: Write failing tests for `internal/store`**
   In `internal/store/store_test.go`:
   - `TestStore_AccountPermissionsAndAtomicSave`: saves `AccountState` with `hatch_sess`, checks file mode is `0600`, reloads from disk and verifies equality.
   - `TestStore_RingLogCapsAtMaxEntries`: initializes store with `maxLogs=5`, appends 8 `RequestLog` records, asserts `ListLogs(10)` returns newest 5 records in reverse-chronological order.
   - `TestStore_ResponsesLineageBoundedAndLookup`: saves 8 `ResponseRecord`s with `maxLogs=5`, verifies only newest 5 remain on disk (`data/responses.json`), `GetResponse` finds newest and returns `false` for evicted/missing ID.
 
-- [ ] **Step 2: Run `internal/store` tests to verify failure**
+- [x] **Step 2: Run `internal/store` tests to verify failure**
   Run: `go test ./internal/store/...`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement `internal/store/store.go`**
+- [x] **Step 3: Implement `internal/store/store.go`**
   Use `sync.RWMutex` + write-to-temp-then-rename (`os.CreateTemp` + `os.Chmod(0600)` + `os.Rename`) for `account.json`, `sessions.json`, and `responses.json` (bounded at `maxLogs`), and JSONL append with automatic truncation/rewrite when line count exceeds `maxLogs * 2` (returning newest `limit`). Auto-generate and persist a stable `NodeID` UUID if empty.
 
-- [ ] **Step 4: Run `internal/store` tests to verify pass**
+- [x] **Step 4: Run `internal/store` tests to verify pass**
   Run: `go test -v ./internal/store/...`
   Expected: PASS.
 
-- [ ] **Step 5: Write failing tests for `internal/media`**
+- [x] **Step 5: Write failing tests for `internal/media`**
   In `internal/media/media_test.go`:
   - `TestMedia_PathTraversalBlocked` (Review Focus): calls `ResolvePath("../secret.txt")`, `ResolvePath("a/b.png")`, `ResolvePath("")` -> expects error.
   - `TestMedia_SaveListPruneAndPublicURL`: saves PNG bytes -> verifies random `img_<hex>.png` filename, tests `PruneExpired` deletes files older than retention while keeping recent ones, and tests `PublicURL` with both explicit `publicBase` and `X-Forwarded-Proto` + `Host` headers.
 
-- [ ] **Step 6: Run `internal/media` tests to verify failure**
+- [x] **Step 6: Run `internal/media` tests to verify failure**
   Run: `go test ./internal/media/...`
   Expected: FAIL.
 
-- [ ] **Step 7: Implement `internal/media/media.go`**
+- [x] **Step 7: Implement `internal/media/media.go`**
   Implement safe filename validation (`^[a-zA-Z0-9._-]+$` and no `..` or path separators), MIME-to-extension mapping, atomic write, `PruneExpired`, and `PublicURL`.
 
-- [ ] **Step 8: Update `docs/ARCHITECTURE.md`, run tests, and commit**
+- [x] **Step 8: Update `docs/ARCHITECTURE.md`, run tests, and commit**
   Run: `go test -v ./internal/store/... ./internal/media/...`
   Expected: PASS.
   ```bash
