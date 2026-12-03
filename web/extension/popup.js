@@ -1,11 +1,12 @@
 function isAllowedGatewayURL(rawUrl) {
   try {
     const u = new URL((rawUrl || "").trim());
+    const permPattern = u.protocol + "//" + u.hostname + "/*";
     if (u.protocol === "https:") {
-      return { ok: true, origin: u.origin, cleanUrl: u.origin };
+      return { ok: true, permPattern, cleanUrl: u.origin };
     }
     if (u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost")) {
-      return { ok: true, origin: u.origin, cleanUrl: u.origin };
+      return { ok: true, permPattern, cleanUrl: u.origin };
     }
     return {
       ok: false,
@@ -45,9 +46,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
-    const granted = await chrome.permissions.request({ origins: [check.origin + "/*"] });
+    let granted = false;
+    try {
+      granted = await chrome.permissions.request({ origins: [check.permPattern] });
+    } catch (err) {
+      statusEl.textContent = "Gagal meminta izin host: " + (err && err.message ? err.message : String(err));
+      return;
+    }
     if (!granted) {
-      statusEl.textContent = "Izin host untuk " + check.origin + " ditolak browser.";
+      statusEl.textContent = "Izin host untuk " + check.permPattern + " ditolak browser.";
       return;
     }
 
