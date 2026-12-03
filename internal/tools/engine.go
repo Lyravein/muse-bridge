@@ -1,0 +1,151 @@
+package tools
+
+import (
+	"errors"
+	"strings"
+)
+
+// ErrPolicyViolation marks a parsed tool result that breaks the requested
+// tool_choice or parallel_tool_calls contract. Callers treat it as retryable
+// once and as a hard failure after that.
+var ErrPolicyViolation = errors.New("tools: tool policy violation")
+
+// ValidatePolicy enforces tool_choice and parallel_tool_calls after parsing.
+// A nil return means the calls plus prose may be emitted as-is.
+func ValidatePolicy(calls []ToolCall, remainingText string, choice ToolChoice, parallel bool) error {
+	normalized := normalizeChoice(choice)
+
+	switch normalized.Mode {
+	case ChoiceNone:
+		if len(calls) > 0 && strings.TrimSpace(remainingText) == "" {
+			return ErrPolicyViolation
+		}
+		return nil
+	case ChoiceFunction:
+		if normalized.ForcedName == "" {
+			return ErrPolicyViolation
+		}
+		if len(calls) != 1 || !strings.EqualFold(calls[0].Name, normalized.ForcedName) {
+			return ErrPolicyViolation
+		}
+	case ChoiceRequired:
+		if len(calls) == 0 {
+			return ErrPolicyViolation
+		}
+	}
+
+	if !parallel && len(calls) > 1 {
+		return ErrPolicyViolation
+	}
+	return nil
+}
+
+// NeedsCorrection decides whether exactly one internal repair turn is worth
+// running. It returns an empty prompt and false when the result is usable.
+func NeedsCorrection(text string, calls []ToolCall, tools []ToolDef, choice ToolChoice, parallel bool, parseOrPolicyErr error) (string, bool) {
+	if parseOrPolicyErr != nil {
+		return correctionForViolation(calls, choice, parallel, parseOrPolicyErr), true
+	}
+
+	normalized := normalizeChoice(choice)
+	if normalized.Mode == ChoiceNone {
+		if len(calls) > 0 {
+			if strings.TrimSpace(text) == "" {
+				return correctionForViolation(calls, normalized, parallel, ErrPolicyViolation), true
+			}
+			return "", false
+		}
+		return "", false
+	}
+
+	if err := ValidatePolicy(calls, text, normalized, parallel); err != nil {
+		return correctionForViolation(calls, normalized, parallel, err), true
+	}
+
+	if len(calls) == 0 && len(tools) > 0 && looksLikeSandboxRefusal(text) {
+		return refusalCorrection(normalized), true
+	}
+	return "", false
+}
+
+func correctionForViolation(calls []ToolCall, choice ToolChoice, parallel bool, cause error) string {
+	var b strings.Builder
+	b.WriteString("Your previous reply did not satisfy the tool contract. ")
+	switch {
+	case errors.Is(cause, ErrPolicyViolation) && choice.Mode == ChoiceFunction:
+		b.WriteString("Emit exactly one tool call in this turn, named ")
+		b.WriteString(choice.ForcedName)
+		b.WriteString(", and nothing else. ")
+	case errors.Is(cause, ErrPolicyViolation) && choice.Mode == ChoiceNone:
+		b.WriteString("Do not emit any tool call in this turn. Answer in prose only. ")
+	case errors.Is(cause, ErrPolicyViolation) && choice.Mode == ChoiceRequired:
+		b.WriteString("Emit at least one tool call in this turn. ")
+	case !parallel && len(calls) > 1:
+		b.WriteString("Emit exactly one tool call. Parallel calls are not allowed. ")
+	case cause != nil && !errors.Is(cause, ErrPolicyViolation):
+		b.WriteString("Your tool call JSON could not be parsed or validated. ")
+	}
+	b.WriteString("Reply with one valid JSON object inside ")
+	b.WriteString(openMuseTag)
+	b.WriteString("{\"name\":\"...\",\"arguments\":{...}}")
+	b.WriteString(closeMuseTag)
+	b.WriteString(" and keep any prose outside the tag.")
+	return b.String()
+}
+
+func refusalCorrection(choice ToolChoice) string {
+	var b strings.Builder
+	b.WriteString("You do not need to perform this action yourself. ")
+	b.WriteString("The client runs the tool on the user machine. ")
+	if choice.Mode == ChoiceFunction && choice.ForcedName != "" {
+		b.WriteString("Return one tool call named ")
+		b.WriteString(choice.ForcedName)
+		b.WriteString(" inside ")
+	} else {
+		b.WriteString("Return the tool call inside ")
+	}
+	b.WriteString(openMuseTag)
+	b.WriteString("{\"name\":\"<tool>\",\"arguments\":{...}}")
+	b.WriteString(closeMuseTag)
+	b.WriteString(" instead of refusing. Do not mention your own sandbox or claim you cannot access local files.")
+	return b.String()
+}
+
+// refusalPhrases are lowercased substrings that indicate Muse is answering as
+// if it had no execution bridge. They only matter when zero calls were parsed
+// and tools are active.
+var refusalPhrases = []string{
+	"can't access your local",
+	"cannot access your local",
+	"can't access local files",
+	"cannot access local files",
+	"don't have access to your local",
+	"do not have access to your local",
+	"can't run commands on your",
+	"cannot run commands on your",
+	"from my sandbox",
+	"inside my sandbox",
+	"in my sandbox",
+	"as an ai, i can't execute",
+	"i can't execute code",
+	"i cannot execute code",
+	"i'm unable to access your files",
+	"i am unable to access your files",
+	"i can't read files from your",
+	"i cannot read files from your",
+	"please paste the file",
+	"paste the contents",
+}
+
+func looksLikeSandboxRefusal(text string) bool {
+	lower := strings.ToLower(text)
+	if strings.TrimSpace(lower) == "" {
+		return false
+	}
+	for _, phrase := range refusalPhrases {
+		if strings.Contains(lower, phrase) {
+			return true
+		}
+	}
+	return false
+}

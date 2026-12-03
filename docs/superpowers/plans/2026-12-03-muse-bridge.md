@@ -366,7 +366,7 @@
   - `func (f *StreamFilter) Push(delta string) (emitText string)`
   - `func (f *StreamFilter) Flush() (emitText string)`
 
-- [ ] **Step 1: Write failing tests in `internal/tools/tools_test.go`**
+- [x] **Step 1: Write failing tests in `internal/tools/tools_test.go`**
   - `TestBuildPrompt_CodeVsChatFraming`: asserts `ModeCode` includes strict instruction forbidding Muse internal VM sandbox tools and enforcing `<muse_tool_call>` bridge output; `ModeChat` keeps Muse capabilities open while documenting tools; `IsNewSession=false` omits `<system_instructions>` and `IncludeTools=false` omits full schema block on follow-up turns.
   - `TestRepairJSON_ControlCharsAndTrailingCommas` (Review Focus): feeds `<muse_tool_call>{"name":"write_file","arguments":{"path":"a.go","content":"package main\nfunc main() {\n\tprintln(\"hi\")\n}",}}</muse_tool_call>` containing literal newlines/tabs inside `"content"` and trailing comma; asserts `repaired == true` and valid JSON arguments. Also tests single quotes, double-encoded string `arguments`, alias normalization (`bash` -> `terminal`), numeric coercion (`"42"` -> `42` when schema type is `integer`), and missing `required` field returning validation error.
   - `TestValidatePolicy_ForcedFunctionExactOneAndParallelFalse`:
@@ -379,17 +379,17 @@
   - `TestStreamFilter_SplitTagAndLessThanProse` (Review Focus): feeds chunks `"Checking files... if a < b "` -> `"then <muse_"` -> `"tool_call>{\"name\":\"read_file\"}</muse_tool_call>"`; asserts `"Checking files... if a < b then "` streams immediately while `<muse_tool_call>...` is held out of `emitText`, and `"<not_a_tool>"` flushes safely once falsified.
   - `TestStreamFilter_BuffersCandidateJSONFenceAndFlushesCodeFence`: feeds `"Intro\n```go\nfmt.Println(1)\n```\n"` -> asserts `go` block flushes immediately once `"go"` tag is seen; feeds `"Intro\n```json\n{\"name\":\"read_file\"}\n```"` -> asserts ` ```json...``` ` stays buffered out of streamed `emitText` (and when `ToolChoice` is `required`/`function`, `StreamFilter` buffers all output until validation).
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `go test ./internal/tools/...`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement `prompt.go`, `repair.go`, `stream.go`, and `engine.go`**
+- [x] **Step 3: Implement `prompt.go`, `repair.go`, `stream.go`, and `engine.go`**
   - `prompt.go`: `SchemaHash`, `BuildPrompt` (respecting `ParallelToolCalls` instruction hint when `false`).
   - `repair.go`: block extractor (`<muse_tool_call>`, fallback `<tool_call>`, fallback fenced JSON matching known tool names), character-level state-machine JSON repair (escape unescaped `\n`, `\r`, `\t` inside double-quoted strings, strip trailing commas, safe single-quote repair), alias map, primitive schema type coercion, and `required` property check; calls `ValidatePolicy(calls, remainingText, choice, parallel)` at the end of `ParseAndRepair`.
   - `stream.go`: prefix-holding `StreamFilter` guarding `<muse_tool_call`, `<tool_call`, and candidate ` ```json` / ` ```\n{` fences (flushing non-JSON fences such as ` ```go` immediately; releasing closed ` ```json` fences that do not match `knownTools`, and suppressing speculative prose when `choice.Mode` is `"required"` or `"function"`).
   - `engine.go`: `ValidatePolicy` and `NeedsCorrection` checking `ErrPolicyViolation`, parse errors, and refusal phrases only when `len(calls) == 0`.
 
-- [ ] **Step 4: Update `docs/ARCHITECTURE.md`, run tests, and commit**
+- [x] **Step 4: Update `docs/ARCHITECTURE.md`, run tests, and commit**
   Run: `go test -v ./internal/tools/...`
   Expected: PASS.
   ```bash
