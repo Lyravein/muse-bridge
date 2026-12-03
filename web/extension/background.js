@@ -33,6 +33,34 @@ function isWatchedMuseCookie(cookie) {
   return AUTH_COOKIE_NAMES.has(cookie.name) || cookie.name.startsWith("__Host-");
 }
 
+async function openFloatingPopup() {
+  if (chrome.storage.session) {
+    const { popupWindowId } = await chrome.storage.session.get(["popupWindowId"]);
+    if (typeof popupWindowId === "number") {
+      try {
+        await chrome.windows.update(popupWindowId, { focused: true });
+        return;
+      } catch (_) {
+        // Window was closed; open a fresh floating popup window.
+      }
+    }
+  }
+  const win = await chrome.windows.create({
+    url: chrome.runtime.getURL("popup.html"),
+    type: "popup",
+    width: 390,
+    height: 450,
+    focused: true
+  });
+  if (win && typeof win.id === "number" && chrome.storage.session) {
+    await chrome.storage.session.set({ popupWindowId: win.id });
+  }
+}
+
+chrome.action.onClicked.addListener(() => {
+  openFloatingPopup().catch(() => {});
+});
+
 async function pushCookiesNow() {
   const cfg = await chrome.storage.local.get(["gatewayUrl", "adminKey", "autoSync"]);
   const check = isAllowedGatewayURL(cfg.gatewayUrl);

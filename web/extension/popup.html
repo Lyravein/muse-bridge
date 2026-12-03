@@ -4,14 +4,19 @@
   <meta charset="utf-8">
   <title>muse-bridge Cookie Sync</title>
   <style>
-    body { width: 320px; margin: 0; padding: 14px; font-family: system-ui, sans-serif; font-size: 13px; background: #f4f4f0; color: #141413; }
-    h1 { font-size: 15px; margin: 0 0 10px; }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { min-width: 320px; max-width: 440px; margin: 0 auto; padding: 16px; font-family: system-ui, sans-serif; font-size: 13px; background: #f4f4f0; color: #141413; }
+    h1 { font-size: 16px; margin: 0 0 12px; }
     label { display: block; font-weight: 600; margin-bottom: 4px; }
-    input[type="text"], input[type="password"] { width: 100%; box-sizing: border-box; padding: 7px 8px; margin-bottom: 10px; border: 1px solid #78756c; border-radius: 4px; background: #fff; color: #141413; }
-    .hint { font-size: 11px; color: #52504a; margin: -6px 0 10px; }
-    .row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-    button { width: 100%; padding: 9px; border: 0; border-radius: 4px; background: #0f5c4d; color: #fff; font-weight: 600; cursor: pointer; }
-    #status { margin-top: 10px; font-size: 12px; min-height: 18px; word-break: break-word; }
+    input[type="text"], input[type="password"] { width: 100%; min-height: 38px; padding: 7px 9px; margin-bottom: 10px; border: 1px solid #78756c; border-radius: 4px; background: #fff; color: #141413; }
+    input:focus-visible, button:focus-visible { outline: 2px solid #0f5c4d; outline-offset: 2px; }
+    code { background: #ebeae4; padding: 1px 4px; border-radius: 3px; font-family: ui-monospace, monospace; font-size: 11px; }
+    .hint { font-size: 11px; line-height: 1.45; color: #52504a; margin: -6px 0 12px; }
+    .row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+    .row label { margin: 0; font-weight: 500; cursor: pointer; }
+    button { width: 100%; min-height: 40px; padding: 9px 12px; border: 0; border-radius: 4px; background: #0f5c4d; color: #fff; font-weight: 600; cursor: pointer; }
+    button:hover { filter: brightness(0.95); }
+    #status { margin-top: 12px; font-size: 12px; line-height: 1.4; min-height: 18px; word-break: break-word; }
   </style>
 </head>
 <body>
@@ -19,14 +24,14 @@
   <form id="sync-form">
     <label for="gateway-url">Gateway URL (HTTPS atau tunnel loopback)</label>
     <input id="gateway-url" type="text" placeholder="https://your-host.ts.net" required>
-    <p class="hint">Gunakan HTTPS (misal Tailscale Serve / TLS lokal) atau `http://127.0.0.1:18610` via SSH / `adb forward`.</p>
+    <p class="hint">Gunakan HTTPS (misal Tailscale Serve / TLS lokal) atau <code>http://127.0.0.1:18610</code> via <code>ssh -L</code> / <code>adb forward</code>. Jendela ini tetap terbuka saat Alt+Tab.</p>
 
     <label for="admin-key">Admin Key</label>
     <input id="admin-key" type="password" placeholder="m2a_adm_..." required>
 
     <div class="row">
       <input id="auto-sync" type="checkbox" checked>
-      <label for="auto-sync" style="margin:0;">Auto-sync setiap cookie berubah (30m fallback)</label>
+      <label for="auto-sync">Auto-sync setiap cookie berubah (30m fallback)</label>
     </div>
 
     <button type="submit">Simpan &amp; Sinkronkan Sekarang</button>

@@ -24,14 +24,37 @@ document.addEventListener("DOMContentLoaded", async () => {
   const statusEl = document.getElementById("status");
 
   const stored = await chrome.storage.local.get(["gatewayUrl", "adminKey", "autoSync", "lastSyncAt", "lastSyncError"]);
-  if (stored.gatewayUrl) urlEl.value = stored.gatewayUrl;
-  if (stored.adminKey) keyEl.value = stored.adminKey;
+  const draft = chrome.storage.session
+    ? await chrome.storage.session.get(["draftGatewayUrl", "draftAdminKey"])
+    : {};
+
+  if (draft.draftGatewayUrl !== undefined) {
+    urlEl.value = draft.draftGatewayUrl;
+  } else if (stored.gatewayUrl) {
+    urlEl.value = stored.gatewayUrl;
+  }
+  if (draft.draftAdminKey !== undefined) {
+    keyEl.value = draft.draftAdminKey;
+  } else if (stored.adminKey) {
+    keyEl.value = stored.adminKey;
+  }
   autoEl.checked = stored.autoSync !== false;
+
   if (stored.lastSyncError) {
     statusEl.textContent = "Error terakhir: " + stored.lastSyncError;
   } else if (stored.lastSyncAt) {
     statusEl.textContent = "Sync terakhir: " + stored.lastSyncAt;
   }
+
+  const saveDraft = () => {
+    if (!chrome.storage.session) return;
+    chrome.storage.session.set({
+      draftGatewayUrl: urlEl.value,
+      draftAdminKey: keyEl.value
+    });
+  };
+  urlEl.addEventListener("input", saveDraft);
+  keyEl.addEventListener("input", saveDraft);
 
   document.getElementById("sync-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -63,6 +86,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       adminKey,
       autoSync: autoEl.checked
     });
+    if (chrome.storage.session) {
+      await chrome.storage.session.remove(["draftGatewayUrl", "draftAdminKey"]);
+    }
 
     statusEl.textContent = "Mengirim cookie muse.ai...";
     chrome.runtime.sendMessage({ type: "syncNow" }, (resp) => {

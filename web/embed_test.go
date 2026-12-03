@@ -92,10 +92,11 @@ func TestWebAssets_DashboardAndExtensionZip(t *testing.T) {
 	}
 
 	var manifest struct {
-		ManifestVersion         int      `json:"manifest_version"`
-		Permissions             []string `json:"permissions"`
-		HostPermissions         []string `json:"host_permissions"`
-		OptionalHostPermissions []string `json:"optional_host_permissions"`
+		ManifestVersion         int            `json:"manifest_version"`
+		Permissions             []string       `json:"permissions"`
+		HostPermissions         []string       `json:"host_permissions"`
+		OptionalHostPermissions []string       `json:"optional_host_permissions"`
+		Action                  map[string]any `json:"action"`
 	}
 	if err := json.Unmarshal([]byte(files["manifest.json"]), &manifest); err != nil {
 		t.Fatalf("unmarshal manifest.json: %v", err)
@@ -116,6 +117,12 @@ func TestWebAssets_DashboardAndExtensionZip(t *testing.T) {
 		}
 	}
 
+	if _, hasDefaultPopup := manifest.Action["default_popup"]; hasDefaultPopup {
+		t.Fatalf("manifest.json must use action.onClicked floating window instead of default_popup")
+	}
+	if !strings.Contains(files["background.js"], "chrome.action.onClicked") || !strings.Contains(files["background.js"], "chrome.windows.create") {
+		t.Fatalf("background.js must open a floating popup window on icon click")
+	}
 	for _, name := range []string{"background.js", "popup.js"} {
 		src := files[name]
 		if !strings.Contains(src, "isAllowedGatewayURL") || !strings.Contains(src, "127.0.0.1") || !strings.Contains(src, "localhost") {
