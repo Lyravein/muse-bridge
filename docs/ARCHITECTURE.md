@@ -28,6 +28,8 @@ Single-account OpenAI-compatible gateway for muse.ai, Pure Go, targeting headles
   - `worker.go`: one goroutine drains a FIFO queue, so the single VM and single Noise cipher state are never used concurrently. Pre-send transport failures reconnect and retry once (safe because no prompt was written and there is no `onBeforeSend` duplication); possibly-dispatched errors never retry. Cancelled queued jobs are removed and never execute. A 15-minute keepalive goroutine calls `RenewAndWake`.
   - Files stay under ~500 lines by splitting dial/connection, chat/image, and fixture/test concerns.
 
+- `internal/api/`: Go 1.22+ HTTP handlers (`router.go`, `auth.go`, `openai_types.go`, `chat.go`, `responses.go`, `images.go`, `admin.go`) serving OpenAI chat/responses/images/media endpoints, health checks, static dashboard files, and TLS/loopback-guarded `/admin/*` management APIs. Shared turn execution runs under `WithTurnLock` with pre-`Commit` persistence verification, 1x internal tool retry, and pre-header `502`/`500` vs post-flush terminal SSE error handling.
+
 ## Key Design Decisions
 
 - **Loopback by default**: The gateway binds `127.0.0.1:18610`; non-loopback binds require both `MUSE_TLS_CERT` and `MUSE_TLS_KEY` or startup fails.

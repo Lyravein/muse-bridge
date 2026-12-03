@@ -412,7 +412,7 @@
   - `type ServerDeps struct { Config *config.Config; Store *store.Store; Client muse.Client; Sessions *session.Manager; Media *media.Manager; DashboardFS fs.FS; ExtensionZip []byte }`
   - `func NewHandler(deps ServerDeps) http.Handler`
 
-- [ ] **Step 1: Write failing tests in `internal/api/api_test.go`**
+- [x] **Step 1: Write failing tests in `internal/api/api_test.go`**
   Using a fake `muse.Client` implementing `muse.Client` and injectable `store.SessionStore`:
   - `TestAuth_RejectsQueryKey` (Review Focus): `GET /admin/logs?key=<admin>` returns `401`; `Authorization: Bearer <admin>` over loopback (`RemoteAddr="127.0.0.1:12345"`) or TLS returns `200`; `Authorization: Bearer <api>` passes `/v1/*` and gets `403`/`401` on `/admin/*`.
   - `TestAuth_AdminRejectsRemoteCleartextHTTP` (Review Focus): `GET /admin/logs` with valid `X-Admin-Key` over non-loopback cleartext HTTP (`RemoteAddr="192.168.1.50:54321"`, `TLS=nil`) returns `403`; loopback `RemoteAddr="127.0.0.1:12345"` with `X-Forwarded-Proto: "http"` returns `403`; both `r.TLS != nil` and loopback with `X-Forwarded-Proto: "https"` return `200`.
@@ -430,11 +430,11 @@
   - `TestImagesEdits_ExplicitErrorWhenUploadUnsupported`: simulates fake `UploadWorkspaceFile` returning `muse.ErrUploadUnsupported`, asserts `POST /v1/images/edits` returns HTTP `501` JSON OpenAI error rather than silently dropping the reference image.
   - `TestAdminCookiesAndSessions`: `POST /admin/account/cookies` updates store cookies, `POST /admin/account/test` triggers `TestConnection`, `GET /admin/extension.zip` returns non-empty ZIP bytes, `DELETE /admin/sessions/{id}` removes side chat.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `go test ./internal/api/...`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement `internal/api/*.go`**
+- [x] **Step 3: Implement `internal/api/*.go`**
   - `auth.go`: Bearer header middleware (`API_KEY` or `ADMIN_KEY` on `/v1/*`, strictly `ADMIN_KEY` via `Authorization: Bearer` or `X-Admin-Key` on `/admin/*`, explicit query-key rejection, plus transport security guard rejecting non-loopback `TLS == nil` requests and `X-Forwarded-Proto: http` downgraded proxy requests to `/admin/*` with HTTP `403`), OpenAI error JSON helper.
   - `chat.go` & `responses.go`: shared execution pipeline wrapped inside `sessions.WithTurnLock(ctx, ...)`:
     - `Resolve` -> `BuildPrompt` -> `client.SendChat(..., onBeforeSend: func() error { return sessions.BeginDispatch(...) })` -> `ParseAndRepair` + `ValidatePolicy` -> optional 1x `NeedsCorrection` retry (calling `BeginDispatch` again before retry send) -> `Commit` (or `Invalidate` on any post-`BeginDispatch` error/cancel/policy-fail) -> `SaveResponse` -> `AppendLog`.
@@ -442,7 +442,7 @@
   - `images.go`: handles `/v1/images/generations`, `/v1/images/edits` (multipart parse + experimental `/fs/write` probe before `BeginDispatch`, returning explicit HTTP `501` and retiring any unused fresh side chat if `ErrUploadUnsupported`), and `/v1/media/{name}`. Both generation and edit turns execute inside `sessions.WithTurnLock`: `Resolve` (`mode="image"`, always fresh side chat) -> `GenerateImage(..., onBeforeSend: BeginDispatch)` -> `media.Save` -> **`sessions.Commit` on success** (clearing `InFlight=false, Tainted=false`, surfacing HTTP `500` if disk commit fails) or **`sessions.Invalidate(res)` on failure** (returning HTTP `502`/`500`).
   - `admin.go` & `router.go`: `/healthz`, `/readyz`, `/v1/models`, `/admin/*`, and `/dashboard` static mount using Go 1.22 `http.ServeMux`.
 
-- [ ] **Step 4: Update `docs/ARCHITECTURE.md`, run tests, and commit**
+- [x] **Step 4: Update `docs/ARCHITECTURE.md`, run tests, and commit**
   Run: `go test -v ./internal/api/...`
   Expected: PASS.
   ```bash
