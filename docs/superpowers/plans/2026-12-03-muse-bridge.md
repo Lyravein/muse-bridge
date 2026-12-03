@@ -246,28 +246,28 @@
   - `func ParseCookiesInput(raw json.RawMessage) (map[string]string, map[string]int64, error)` (handles `Cookie: a=1; b=2`, `{"cookies":{...}}`, flat `{"a":"1"}`, and EditThisCookie JSON array)
   - `func NewDirectClient(cfg *config.Config, st *store.Store) (*DirectClient, error)`
 
-- [ ] **Step 1: Add `utls`, `gorilla/websocket`, and `flynn/noise` dependencies**
+- [x] **Step 1: Add `utls`, `gorilla/websocket`, and `flynn/noise` dependencies**
   Run: `go get github.com/refraction-networking/utls@latest github.com/gorilla/websocket@latest github.com/flynn/noise@latest`
 
-- [ ] **Step 2: Write failing tests for cookie parsing & auth rotation (`internal/muse/auth_test.go`)**
+- [x] **Step 2: Write failing tests for cookie parsing & auth rotation (`internal/muse/auth_test.go`)**
   - `TestParseCookiesInput_AllFormats`: verifies raw header string `"Cookie: hatch_sess=abc; __Host-x=1"`, dict JSON `{"cookies":{"hatch_sess":"abc"}}`, and EditThisCookie JSON array `[{"name":"hatch_sess","value":"abc","expirationDate":1893456000}]` (ignoring empty values and returning `ErrAuthRejected` when `hatch_sess` is missing).
   - `TestAuthClient_RenewSessionAndWakeVM`: uses `httptest.NewTLSServer` mock upstream returning `/api/session` with `Set-Cookie` rotation and `vm_state: "SLEEPING"`, followed by `POST /api/hatch/vm/wake` and poll returning `vm_state: "RUNNING"`, verifying rotated cookies and `Sec-Fetch-*` headers on POSTs.
 
-- [ ] **Step 3: Implement `internal/muse/client.go` and `internal/muse/auth.go`**
+- [x] **Step 3: Implement `internal/muse/client.go` and `internal/muse/auth.go`**
   Implement `Client` interface, sentinel errors (`ErrAuthRejected`, `ErrVMUnavailable`, `ErrUploadUnsupported`, `ErrPossiblyDispatched`), `ParseCookiesInput`, and Chrome-TLS HTTP client using `utls.HelloChrome_Auto` (`NextProtos: []string{"http/1.1"}`) for `/api/auth/check`, `/api/session`, `/api/hatch/token`, `/api/hatch/vm/wake`. Allow injecting base URL and TLS config in tests.
 
-- [ ] **Step 4: Run auth tests to verify pass**
+- [x] **Step 4: Run auth tests to verify pass**
   Run: `go test -v ./internal/muse/... -run 'TestParseCookiesInput|TestAuthClient'`
   Expected: PASS.
 
-- [ ] **Step 5: Write failing tests for Noise-XX handshake & framing (`internal/muse/noise_test.go`)**
+- [x] **Step 5: Write failing tests for Noise-XX handshake & framing (`internal/muse/noise_test.go`)**
   - `TestNoiseConn_HandshakeAndRPC`: creates an in-process `httptest` WebSocket responder implementing `Noise_XX_25519_AESGCM_SHA256` (using `flynn/noise`) + `ServiceResponse`, connects with `DialNoise`, invokes `CallJSON("chat.history", ...)`, asserts encrypted round-trip succeeds and concurrent sends/reads remain serialized.
   - `TestNoiseConn_DialRetries502And503`: simulates initial HTTP 502 then 101 WebSocket upgrade, asserts retry succeeds cleanly.
 
-- [ ] **Step 6: Implement `internal/muse/noise.go`**
+- [x] **Step 6: Implement `internal/muse/noise.go`**
   Implement `DialNoise` (using `gorilla/websocket` `Dialer{NetDialTLSContext: ...}` with `utls` forcing ALPN `http/1.1` + retry on 502/503/504), `Noise_XX_25519_AESGCM_SHA256` 3-message handshake with ephemeral X25519 static key, `SendRequest`, `ReadFrame` (with `Reassembler`), and serialized `CallJSON` / `DownloadBinary` / `OpenFireAndForget`.
 
-- [ ] **Step 7: Write failing tests for `session_ops.go` and `worker.go` (`internal/muse/session_ops_test.go`, `internal/muse/worker_test.go`)**
+- [x] **Step 7: Write failing tests for `session_ops.go` and `worker.go` (`internal/muse/session_ops_test.go`, `internal/muse/worker_test.go`)**
   - `TestSendChat_FiltersProactivePushesAndPollsHistory`: simulates `chat.history` returning baseline `seq=10`, then an unrelated push with `reply_to_message_id != ""` at `seq=11`, then growing draft `seq=12` (`status=""`), then final `seq=12` (`status="completed"`), verifying `onBeforeSend` fires after baseline read and before `chat.stream`, deltas emit, and `seq=11` is ignored.
   - `TestSendChat_OnBeforeSendErrorAbortsBeforeWrite`: `onBeforeSend` returns disk error -> asserts `chat.stream` is NEVER written to the mock transport.
   - `TestGenerateImage_WaitsPastTextReplyForPresentation`: simulates Poll 1 returning `seq=20` finished `message.assistant` (`status="completed"`, text `"Creating image..."`) with no presentation yet, and Poll 2 returning `seq=21` `delta.presentation` (`kind:"image"`, `data.images[0].variants.original`); asserts `GenerateImage` does NOT exit on `seq=20` and downloads the image from `seq=21`.
@@ -276,10 +276,10 @@
   - `TestWorker_AutoReconnectsOnlyBeforeSendWrite`: drops the mock Noise connection during baseline `chat.history` (pre-`onBeforeSend`) -> verifies worker reconnects and succeeds without calling `onBeforeSend` twice.
   - `TestWorker_NoAutoReplayWhenSendWriteFails` (Review Focus): simulates mock upstream receiving `chat.stream` bytes and dropping the connection right before confirmation/echo; asserts `onBeforeSend` ran once, `worker` does NOT auto-replay `chat.stream` a second time, and returns an error wrapping `ErrPossiblyDispatched`.
 
-- [ ] **Step 8: Implement `internal/muse/session_ops.go` and `internal/muse/worker.go`**
+- [x] **Step 8: Implement `internal/muse/session_ops.go` and `internal/muse/worker.go`**
   Implement `StartSideChat`, `DeleteSideChat`, `SendChat` (reads baseline -> calls `onBeforeSend()` -> writes `chat.stream`; any error after `onBeforeSend()` succeeds wraps `ErrPossiblyDispatched` and is NEVER replayed; filters `event_name == "message.assistant"` + empty `reply_to_message_id`, polls every `cfg.PollInterval`, handles `egress.approval.decide` and `chat.cancel`), `GenerateImage` (invokes `onBeforeSend()` prior to `chat.stream`, separate presentation loop inspecting both `message.assistant` and `delta.presentation` with post-text grace window, downloading `/media/raw/...`), experimental `UploadWorkspaceFile` (`POST /fs/write`, mapping non-2xx/unsupported status to `ErrUploadUnsupported`), and `DirectClient` single-worker FIFO queue + 15-minute keepalive goroutine.
 
-- [ ] **Step 9: Update `docs/ARCHITECTURE.md`, run tests, and commit**
+- [x] **Step 9: Update `docs/ARCHITECTURE.md`, run tests, and commit**
   Run: `go test -v ./internal/muse/...`
   Expected: PASS.
   ```bash

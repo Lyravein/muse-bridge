@@ -11,8 +11,6 @@ func setRepeatedHeaders(parent *dynamicMessage, listName string, headers [][2]st
 		return nil
 	}
 	fd := parent.field(listName)
-	headerMsg := parent.msg.NewField(fd).Message().New().Interface()
-	_ = headerMsg
 	headerFD := fd.Message()
 	list := parent.msg.Mutable(fd).List()
 	for _, kv := range headers {

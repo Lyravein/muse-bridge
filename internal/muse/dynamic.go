@@ -3,37 +3,74 @@ package muse
 import (
 	"fmt"
 
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
-// SetField sets a scalar or bytes field by name.
+// SetField sets a scalar, bytes, or enum field by name. The value is coerced
+// to the descriptor's kind so callers can pass plain Go scalars.
 func (d *dynamicMessage) SetField(name string, value any) error {
 	fd := d.field(name)
-	var v protoreflect.Value
-	switch val := value.(type) {
-	case string:
-		v = protoreflect.ValueOfString(val)
-	case []byte:
-		v = protoreflect.ValueOfBytes(append([]byte(nil), val...))
-	case bool:
-		v = protoreflect.ValueOfBool(val)
-	case int:
-		v = protoreflect.ValueOfInt64(int64(val))
-	case int32:
-		v = protoreflect.ValueOfInt32(val)
-	case int64:
-		v = protoreflect.ValueOfInt64(val)
-	case uint32:
-		v = protoreflect.ValueOfUint32(val)
-	case uint64:
-		v = protoreflect.ValueOfUint64(val)
-	default:
-		return fmt.Errorf("muse: unsupported field type for %s.%s", d.msg.Descriptor().FullName(), name)
+	v, err := coerceValue(fd, value)
+	if err != nil {
+		return fmt.Errorf("muse: %s.%s: %w", d.msg.Descriptor().FullName(), name, err)
 	}
 	d.msg.Set(fd, v)
 	return nil
+}
+
+func coerceValue(fd protoreflect.FieldDescriptor, value any) (protoreflect.Value, error) {
+	switch fd.Kind() {
+	case protoreflect.StringKind:
+		if s, ok := value.(string); ok {
+			return protoreflect.ValueOfString(s), nil
+		}
+	case protoreflect.BytesKind:
+		if b, ok := value.([]byte); ok {
+			return protoreflect.ValueOfBytes(append([]byte(nil), b...)), nil
+		}
+	case protoreflect.BoolKind:
+		if b, ok := value.(bool); ok {
+			return protoreflect.ValueOfBool(b), nil
+		}
+	case protoreflect.EnumKind:
+		if n, ok := asInt64(value); ok {
+			return protoreflect.ValueOfEnum(protoreflect.EnumNumber(n)), nil
+		}
+	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
+		if n, ok := asInt64(value); ok {
+			return protoreflect.ValueOfInt32(int32(n)), nil
+		}
+	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
+		if n, ok := asInt64(value); ok {
+			return protoreflect.ValueOfInt64(n), nil
+		}
+	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
+		if n, ok := asInt64(value); ok {
+			return protoreflect.ValueOfUint32(uint32(n)), nil
+		}
+	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
+		if n, ok := asInt64(value); ok {
+			return protoreflect.ValueOfUint64(uint64(n)), nil
+		}
+	}
+	return protoreflect.Value{}, fmt.Errorf("unsupported value %T for kind %v", value, fd.Kind())
+}
+
+func asInt64(value any) (int64, bool) {
+	switch v := value.(type) {
+	case int:
+		return int64(v), true
+	case int32:
+		return int64(v), true
+	case int64:
+		return v, true
+	case uint32:
+		return int64(v), true
+	case uint64:
+		return int64(v), true
+	}
+	return 0, false
 }
 
 // SetMessageField attaches an already-built nested message.
@@ -54,6 +91,8 @@ func (d *dynamicMessage) Int64Field(name string) int64 {
 		return int64(v)
 	case int64:
 		return v
+	case protoreflect.EnumNumber:
+		return int64(v)
 	default:
 		return 0
 	}
@@ -157,5 +196,3 @@ func (d *dynamicMessage) optionalField(name string) (protoreflect.FieldDescripto
 	fd := d.msg.Descriptor().Fields().ByName(protoreflect.Name(name))
 	return fd, fd != nil
 }
-
-var _ = proto.Marshal

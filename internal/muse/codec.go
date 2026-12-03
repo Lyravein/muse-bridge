@@ -140,11 +140,13 @@ func (c *Codec) RouteServiceID(r Route) int32 {
 
 // newMessage instantiates a fresh dynamic message by fully qualified name.
 func (c *Codec) newMessage(name string) (*dynamicMessage, error) {
-	msg, ok := c.messages[name]
+	proto, ok := c.messages[name]
 	if !ok {
 		return nil, fmt.Errorf("muse: unknown message %s", name)
 	}
-	return &dynamicMessage{msg: msg}, nil
+	// Allocate a fresh message per call: the resolved type is a shared
+	// prototype and concurrent encodes would otherwise race on its fields.
+	return &dynamicMessage{msg: dynamicpb.NewMessage(proto.Descriptor())}, nil
 }
 
 // dynamicMessage wraps dynamicpb.Message with typed field helpers so callers
