@@ -313,7 +313,7 @@
   - `func (m *Manager) Delete(ctx context.Context, idOrMuseSessionID string) error`
   - `func (m *Manager) SweepIdle(ctx context.Context) (int, error)`
 
-- [ ] **Step 1: Write failing tests in `internal/session/manager_test.go`**
+- [x] **Step 1: Write failing tests in `internal/session/manager_test.go`**
   - `TestResolve_SameUserDifferentConversationsStayIsolated`: sends two unrelated conversations both with `scope="user:discord-42"` (`[hi]` -> `Commit([hi, a1])`, then `[write a poem]`): asserts two separate `MuseSessionID`s are created without mixing or overwriting each other, and follow-up `[hi, a1, next]` matches the first while `[write a poem, a2, more]` matches the second.
   - `TestResolve_ExplicitConvScopeRequiresPrefixAndInstructionsMatch`: sends Turn 1 with `scope="conv:tab1"`, `topInstructionsHash="h1"`, commits `[u1, a1]`; verifies `[u_different]` with same `scope="conv:tab1"` triggers fresh `StartSideChat` (`IsNew=true`), AND verifies `[u1, a1, u2]` with `topInstructionsHash="h2"` triggers fresh `StartSideChat` (`IsNew=true`) so baked instructions never leak across changed/omitted `instructions`.
   - `TestResolve_ReinjectsSchemaWhenToolsChangeAndBranchesAtMaxTurns`: asserts `NeedsSchema=true` when `schemaHash` changes on a valid prefix continuation; with `maxTurns=4`, commits a 2-turn conversation and verifies continuing with 3 turns (`len(turns) == maxTurns-1`) reuses the session (`IsNew=false`), continuing right at the boundary with 4 turns (`len(turns) == maxTurns`) branches to `IsNew=true`, jumping from 2 committed turns to 5 incoming turns (`len(turns) > maxTurns`) also branches to `IsNew=true`, and changing `mode` branches to `IsNew=true`.
@@ -322,14 +322,14 @@
   - `TestManager_InvalidateRetiresInMemoryOnWriteFailureAndReturnsError`: injects failing `SaveSessions` into a mock `SessionStore` on `Invalidate(res)` -> asserts `Invalidate` returns the write error AND immediately marks `s1` `Tainted = true` in memory so the next `Resolve` in the same process spawns `s2`. Also tests `Commit` write failure returns `error` and retires `s1` in memory (`TestManager_CommitReturnsErrorAndRetiresOnWriteFailure`).
   - `TestManager_WithTurnLockSerializesAndRespectsCancel`: verifies two goroutines entering `WithTurnLock` execute sequentially (never overlapping) and a waiting goroutine aborts immediately when its `ctx` is cancelled.
 
-- [ ] **Step 2: Run tests to verify failure**
+- [x] **Step 2: Run tests to verify failure**
   Run: `go test ./internal/session/...`
   Expected: FAIL.
 
-- [ ] **Step 3: Implement `internal/session/manager.go`**
+- [x] **Step 3: Implement `internal/session/manager.go`**
   Implement `NewManager` (scanning loaded `st.Sessions()` and converting any `InFlight == true` into `Tainted = true, InFlight = false` with `st.SaveSessions`), `WithTurnLock`, `BuildScope`, `HashText`, `Resolve` (never matching existing records when `mode == "image"`, returning a fresh `StartSideChat` immediately whenever `len(turns) >= maxTurns`, skipping `Tainted` and `InFlight` sessions, matching `Scope`, `Mode`, `TopInstructionsHash`, `len(turns) > len(r.Turns)` with `len(turns) < maxTurns`, and `turns[:len(r.Turns)] == r.Turns`), `BeginDispatch` (sets/persists `InFlight = true` before prompt send), `Commit` (sets `Turns`, clears `InFlight = false`, returns `st.SaveSessions` error and sets `Tainted = true` in memory if save fails), `Invalidate` (sets `Tainted = true, InFlight = false` in memory FIRST, then persists and returns any `st.SaveSessions` error), `Delete`, and `SweepIdle`.
 
-- [ ] **Step 4: Update `docs/ARCHITECTURE.md`, run tests, and commit**
+- [x] **Step 4: Update `docs/ARCHITECTURE.md`, run tests, and commit**
   Run: `go test -v ./internal/session/...`
   Expected: PASS.
   ```bash
