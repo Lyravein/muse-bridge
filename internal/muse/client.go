@@ -101,6 +101,8 @@ type DirectClient struct {
 	imageGrace time.Duration
 	// dialOverride replaces the bootstrap dial in tests when non-nil.
 	dialOverride func(ctx context.Context) (Tunnel, error)
+	// noiseURLFn overrides NoiseSocketURL in tests when non-nil.
+	noiseURLFn func(vmID, hatchToken string) string
 }
 
 // NewDirectClient wires the direct protocol client for the given config and
@@ -387,17 +389,69 @@ func errf(sentinel error, format string, args ...any) error {
 	return fmt.Errorf("%w: %s", sentinel, fmt.Sprintf(format, args...))
 }
 
-// dial performs the HTTPS bootstrap and opens the Noise tunnel.
+// dial performs the HTTPS bootstrap and opens the Noise tunnel. When a stale
+// or sleeping VM reports ErrVMUnavailable (HTTP 502/503), it refreshes /api/session,
+// wakes the VM, and retries once.
 func (d *DirectClient) dial(ctx context.Context) (Tunnel, error) {
 	if d.dialOverride != nil {
 		return d.dialOverride(ctx)
 	}
+	tun, err := d.dialOnce(ctx, false)
+	if err == nil || !errors.Is(err, ErrVMUnavailable) {
+		return tun, err
+	}
+	if err := d.recoverVMForDial(ctx); err != nil {
+		return nil, err
+	}
+	return d.dialOnce(ctx, false)
+}
+
+func (d *DirectClient) recoverVMForDial(ctx context.Context) error {
+	acct := d.st.Account()
+	if acct.Cookies[sessionCookieName] == "" {
+		return ErrAuthRejected
+	}
+	info, rotated, err := d.auth.session(ctx, acct.Cookies)
+	if err != nil {
+		return err
+	}
+	for k, v := range rotated {
+		acct.Cookies[k] = v
+	}
+	d.mergeVM(&acct, info)
+	if err := d.persistAccount(acct); err != nil {
+		return err
+	}
+	if acct.VMID == "" {
+		return errf(ErrVMUnavailable, "session reports no vm_id")
+	}
+	if err := d.auth.wake(ctx, acct.Cookies, acct.VMID); err != nil {
+		if errors.Is(err, ErrAuthRejected) {
+			return err
+		}
+	}
+	// Refresh /api/session once more in case wake rotated cookies or reassigned VM.
+	if info2, rotated2, err2 := d.auth.session(ctx, acct.Cookies); err2 == nil {
+		for k, v := range rotated2 {
+			acct.Cookies[k] = v
+		}
+		d.mergeVM(&acct, info2)
+		if persistErr := d.persistAccount(acct); persistErr != nil {
+			return persistErr
+		}
+	} else if errors.Is(err2, ErrAuthRejected) {
+		return err2
+	}
+	return nil
+}
+
+func (d *DirectClient) dialOnce(ctx context.Context, forceSession bool) (Tunnel, error) {
 	acct := d.st.Account()
 	if acct.Cookies[sessionCookieName] == "" {
 		return nil, errf(ErrAuthRejected, "no stored cookies; supply them from the dashboard or extension")
 	}
 	vmID := acct.VMID
-	if vmID == "" {
+	if vmID == "" || forceSession {
 		info, rotated, err := d.auth.session(ctx, acct.Cookies)
 		if err != nil {
 			return nil, err
@@ -422,7 +476,11 @@ func (d *DirectClient) dial(ctx context.Context) (Tunnel, error) {
 	if err != nil {
 		return nil, err
 	}
-	tun, err := DialNoise(ctx, NoiseSocketURL(vmID, hatch), d.codec, DialOptions{TLSConfig: d.auth.tlsConfig})
+	socketURL := NoiseSocketURL(vmID, hatch)
+	if d.noiseURLFn != nil {
+		socketURL = d.noiseURLFn(vmID, hatch)
+	}
+	tun, err := DialNoise(ctx, socketURL, d.codec, DialOptions{TLSConfig: d.auth.tlsConfig})
 	if err != nil {
 		return nil, err
 	}

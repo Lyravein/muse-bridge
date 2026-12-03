@@ -431,3 +431,150 @@ func TestChatCompletions_VisionImageUploadUnsupportedReturns501(t *testing.T) {
 		t.Fatalf("vision image unsupported expected 501, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestChatCompletions_AutoToolVMNotFoundRetriesOnceOnlyBeforeToolOutput(t *testing.T) {
+	env := newTestEnv(t)
+	attempt := 0
+	env.client.sendFn = func(ctx context.Context, sid, prompt string, onBefore func() error, onDelta func(string, bool)) (muse.ChatResult, error) {
+		attempt++
+		if onBefore != nil {
+			_ = onBefore()
+		}
+		if attempt == 1 {
+			return muse.ChatResult{Text: "File go.mod tidak ditemukan di sini, jadi aku tidak bisa baca nama modulnya."}, nil
+		}
+		return muse.ChatResult{Text: `<muse_tool_call>{"name":"read_file","arguments":{"path":"go.mod"}}</muse_tool_call>`}, nil
+	}
+	toolSchema := []any{map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":       "read_file",
+			"parameters": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}, "required": []string{"path"}},
+		},
+	}}
+	rec := env.doJSON(http.MethodPost, "/v1/chat/completions", map[string]any{
+		"model":       "muse-code",
+		"messages":    []any{userMsg("Baca baris pertama go.mod")},
+		"tools":       toolSchema,
+		"tool_choice": "auto",
+	}, apiHeaders(env), false)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if attempt != 2 {
+		t.Fatalf("expected 1 retry (2 attempts), got %d", attempt)
+	}
+	if !strings.Contains(rec.Body.String(), `"read_file"`) {
+		t.Fatalf("expected repaired tool_calls response, got: %s", rec.Body.String())
+	}
+
+	// Once the client has returned a tool error, "not found" is genuine and must not retry.
+	attemptAfterTool := 0
+	env.client.sendFn = func(ctx context.Context, sid, prompt string, onBefore func() error, onDelta func(string, bool)) (muse.ChatResult, error) {
+		attemptAfterTool++
+		if onBefore != nil {
+			_ = onBefore()
+		}
+		return muse.ChatResult{Text: "File missing.txt tidak ditemukan."}, nil
+	}
+	rec2 := env.doJSON(http.MethodPost, "/v1/chat/completions", map[string]any{
+		"model": "muse-code",
+		"messages": []any{
+			userMsg("Baca missing.txt"),
+			map[string]any{
+				"role":    "assistant",
+				"content": nil,
+				"tool_calls": []any{map[string]any{
+					"id":       "call_1",
+					"type":     "function",
+					"function": map[string]any{"name": "read_file", "arguments": `{"path":"missing.txt"}`},
+				}},
+			},
+			map[string]any{"role": "tool", "tool_call_id": "call_1", "content": "ENOENT: no such file"},
+		},
+		"tools":       toolSchema,
+		"tool_choice": "auto",
+	}, apiHeaders(env), false)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+	if attemptAfterTool != 1 {
+		t.Fatalf("must not retry after real tool output; got %d attempts", attemptAfterTool)
+	}
+}
+
+func TestChatCompletions_StreamingRetryReusesSideChatWhenClientEchoesStreamedProse(t *testing.T) {
+	env := newTestEnv(t)
+	attempt := 0
+	var seenSids []string
+	env.client.sendFn = func(ctx context.Context, sid, prompt string, onBefore func() error, onDelta func(string, bool)) (muse.ChatResult, error) {
+		seenSids = append(seenSids, sid)
+		attempt++
+		if onBefore != nil {
+			_ = onBefore()
+		}
+		switch attempt {
+		case 1:
+			if onDelta != nil {
+				onDelta("Membaca bar", false)
+				onDelta("is... File go.mod tidak ditemukan di sini.", true)
+			}
+			return muse.ChatResult{Text: "Membaca baris... File go.mod tidak ditemukan di sini."}, nil
+		case 2:
+			if onDelta != nil {
+				onDelta(`<muse_tool_call>{"name":"read_file","arguments":{"path":"go.mod"}}</muse_tool_call>`, true)
+			}
+			return muse.ChatResult{Text: `<muse_tool_call>{"name":"read_file","arguments":{"path":"go.mod"}}</muse_tool_call>`}, nil
+		default:
+			return muse.ChatResult{Text: "muse-bridge"}, nil
+		}
+	}
+	toolSchema := []any{map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":       "read_file",
+			"parameters": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}, "required": []string{"path"}},
+		},
+	}}
+	rec1 := env.doJSON(http.MethodPost, "/v1/chat/completions", map[string]any{
+		"model":       "muse-code",
+		"stream":      true,
+		"messages":    []any{userMsg("Baca go.mod")},
+		"tools":       toolSchema,
+		"tool_choice": "auto",
+	}, apiHeaders(env), false)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("turn 1 status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	if !strings.Contains(rec1.Body.String(), `"Membaca bar"`) {
+		t.Fatalf("expected streamed partial prose before retry: %s", rec1.Body.String())
+	}
+
+	// Next turn echoes back the streamed prefix plus tool_calls and the tool output;
+	// the gateway must reuse the exact same side chat instead of branching.
+	rec2 := env.doJSON(http.MethodPost, "/v1/chat/completions", map[string]any{
+		"model":  "muse-code",
+		"stream": true,
+		"messages": []any{
+			userMsg("Baca go.mod"),
+			map[string]any{
+				"role":    "assistant",
+				"content": "Membaca baris... File go.mod tidak ditemukan di sini.",
+				"tool_calls": []any{map[string]any{
+					"id":       "call_1",
+					"type":     "function",
+					"function": map[string]any{"name": "read_file", "arguments": `{"path":"go.mod"}`},
+				}},
+			},
+			map[string]any{"role": "tool", "tool_call_id": "call_1", "content": "module muse-bridge"},
+		},
+		"tools":       toolSchema,
+		"tool_choice": "auto",
+	}, apiHeaders(env), false)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("turn 2 status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	if env.client.startedCount() != 1 {
+		t.Fatalf("expected side chat reuse (1 side chat started), got %d (seen sids=%v)", env.client.startedCount(), seenSids)
+	}
+}

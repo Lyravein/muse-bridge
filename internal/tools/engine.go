@@ -3,6 +3,8 @@ package tools
 import (
 	"errors"
 	"strings"
+
+	"muse-bridge/internal/session"
 )
 
 // ErrPolicyViolation marks a parsed tool result that breaks the requested
@@ -40,9 +42,32 @@ func ValidatePolicy(calls []ToolCall, remainingText string, choice ToolChoice, p
 	return nil
 }
 
+// HasRecentToolOutput reports whether the conversation contains a client
+// tool output turn after the latest user turn.
+func HasRecentToolOutput(turns []session.Turn) bool {
+	lastUser := -1
+	for i, t := range turns {
+		if strings.EqualFold(strings.TrimSpace(t.Role), "user") {
+			lastUser = i
+		}
+	}
+	for i := lastUser + 1; i < len(turns); i++ {
+		if strings.EqualFold(strings.TrimSpace(turns[i].Role), "tool") {
+			return true
+		}
+	}
+	return false
+}
+
 // NeedsCorrection decides whether exactly one internal repair turn is worth
 // running. It returns an empty prompt and false when the result is usable.
 func NeedsCorrection(text string, calls []ToolCall, tools []ToolDef, choice ToolChoice, parallel bool, parseOrPolicyErr error) (string, bool) {
+	return NeedsCorrectionWithContext(text, calls, tools, choice, parallel, false, parseOrPolicyErr)
+}
+
+// NeedsCorrectionWithContext extends NeedsCorrection with knowledge of whether
+// the client already supplied a tool result in this user turn.
+func NeedsCorrectionWithContext(text string, calls []ToolCall, tools []ToolDef, choice ToolChoice, parallel, hasRecentToolOutput bool, parseOrPolicyErr error) (string, bool) {
 	if parseOrPolicyErr != nil {
 		return correctionForViolation(calls, choice, parallel, parseOrPolicyErr), true
 	}
@@ -62,7 +87,7 @@ func NeedsCorrection(text string, calls []ToolCall, tools []ToolDef, choice Tool
 		return correctionForViolation(calls, normalized, parallel, err), true
 	}
 
-	if len(calls) == 0 && len(tools) > 0 && looksLikeSandboxRefusal(text) {
+	if len(calls) == 0 && len(tools) > 0 && (looksLikeSandboxRefusal(text) || (!hasRecentToolOutput && looksLikeVMNotFound(text))) {
 		return refusalCorrection(normalized), true
 	}
 	return "", false
@@ -137,12 +162,37 @@ var refusalPhrases = []string{
 	"paste the contents",
 }
 
+var vmNotFoundPhrases = []string{
+	"not found here",
+	"tidak ditemukan",
+	"does not exist in",
+	"doesn't exist in",
+	"does not exist here",
+	"doesn't exist here",
+	"no such file",
+	"cannot find ",
+	"can't find ",
+	"tidak ada di sini",
+	"tidak bisa baca",
+	"tidak bisa membaca",
+	"workspace is empty",
+	"empty workspace",
+}
+
 func looksLikeSandboxRefusal(text string) bool {
+	return containsAnyLower(text, refusalPhrases)
+}
+
+func looksLikeVMNotFound(text string) bool {
+	return containsAnyLower(text, vmNotFoundPhrases)
+}
+
+func containsAnyLower(text string, phrases []string) bool {
 	lower := strings.ToLower(text)
 	if strings.TrimSpace(lower) == "" {
 		return false
 	}
-	for _, phrase := range refusalPhrases {
+	for _, phrase := range phrases {
 		if strings.Contains(lower, phrase) {
 			return true
 		}

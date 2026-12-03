@@ -251,3 +251,68 @@ func TestRenewAndWake_NoCookiesIsAuthRejected(t *testing.T) {
 		t.Fatalf("err = %v, want ErrAuthRejected", err)
 	}
 }
+
+func TestDial_AutoWakesAndRefreshesSessionOnVMUnavailable(t *testing.T) {
+	var (
+		sessionCalls int32
+		wakeCalls    int32
+		hatchCalls   int32
+	)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/session":
+			atomic.AddInt32(&sessionCalls, 1)
+			http.SetCookie(w, &http.Cookie{Name: "hatch_sess", Value: "rotated-after-wake", Path: "/"})
+			writeJSON(w, map[string]any{"vm_id": "vm-fresh", "vm_state": "UNKNOWN", "status": "assigned"})
+		case "/api/auth/check":
+			writeJSON(w, map[string]any{"access_token": "at-1"})
+		case "/api/hatch/token":
+			n := atomic.AddInt32(&hatchCalls, 1)
+			if n == 1 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte("AsyncSocketException: reset"))
+				return
+			}
+			writeJSON(w, map[string]any{"token": "hatch-tok-2"})
+		case "/api/hatch/vm/wake":
+			atomic.AddInt32(&wakeCalls, 1)
+			writeJSON(w, map[string]any{"ok": true})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	vm := &fakeVM{}
+	d, st, up := newSessionTestClient(t, vm)
+	d.dropTunnel()
+	d.dialOverride = nil
+	if err := st.SaveAccount(store.AccountState{
+		Cookies: map[string]string{"hatch_sess": "initial"},
+		VMID:    "vm-stale",
+	}); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+	d.auth.baseURL = srv.URL
+	d.auth.tlsConfig = testTLSConfig(t, srv)
+	d.noiseURLFn = func(vmID, hatch string) string {
+		if vmID != "vm-fresh" || hatch != "hatch-tok-2" {
+			t.Errorf("noise dial got vm=%q hatch=%q, want vm-fresh/hatch-tok-2", vmID, hatch)
+		}
+		return up.url()
+	}
+
+	if _, err := d.TestConnection(context.Background()); err != nil {
+		t.Fatalf("TestConnection after 503 auto-wake: %v", err)
+	}
+	if atomic.LoadInt32(&wakeCalls) == 0 {
+		t.Fatalf("expected /api/hatch/vm/wake to be called on ErrVMUnavailable")
+	}
+	if atomic.LoadInt32(&sessionCalls) == 0 {
+		t.Fatalf("expected /api/session refresh on ErrVMUnavailable")
+	}
+	acct := st.Account()
+	if acct.VMID != "vm-fresh" || acct.Cookies["hatch_sess"] != "rotated-after-wake" {
+		t.Fatalf("account not refreshed: %+v", acct)
+	}
+}

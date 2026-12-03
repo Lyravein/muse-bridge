@@ -111,4 +111,25 @@ func TestNeedsCorrection_DoesNotRetryValidForcedCall(t *testing.T) {
 	}
 }
 
+func TestNeedsCorrectionWithContext_VMNotFoundTriggersBeforeToolOutputOnly(t *testing.T) {
+	for _, reply := range []string{
+		"File go.mod tidak ditemukan di sini, jadi aku tidak bisa baca nama modulnya.",
+		"go.mod not found here, so I can't read its first line.",
+		"That path does not exist in this workspace.",
+	} {
+		prompt, retry := NeedsCorrectionWithContext(reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, false, nil)
+		if !retry {
+			t.Fatalf("reply %q without prior tool output must trigger retry", reply)
+		}
+		if !strings.Contains(strings.ToLower(prompt), "<muse_tool_call>") {
+			t.Fatalf("correction prompt must teach <muse_tool_call>: %q", prompt)
+		}
+
+		_, retryAfterTool := NeedsCorrectionWithContext(reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, true, nil)
+		if retryAfterTool {
+			t.Fatalf("reply %q AFTER tool output must not trigger retry", reply)
+		}
+	}
+}
+
 var errParse = errors.New("parse failed")

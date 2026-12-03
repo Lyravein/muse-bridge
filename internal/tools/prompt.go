@@ -120,6 +120,11 @@ func BuildPrompt(opts PromptOptions) string {
 		b.WriteString("</system_instructions>\n\n")
 	}
 
+	sysTurns, convTurns := splitSystemTurns(opts.Turns)
+	if len(sysTurns) > 0 {
+		b.WriteString(renderTurns(sysTurns, opts.Turns))
+	}
+
 	if active {
 		b.WriteString(buildToolPolicy(opts, opts.IsNewSession && opts.IncludeTools))
 	}
@@ -130,7 +135,12 @@ func BuildPrompt(opts PromptOptions) string {
 		b.WriteString(renderReminder(opts.Tools))
 	}
 
-	b.WriteString(renderTurns(opts.Turns))
+	if active && opts.Mode == config.ModeCode && normalizeChoice(opts.ToolChoice).Mode != ChoiceNone {
+		b.WriteString("[Bridge Output Reminder]\n")
+		b.WriteString("Do not check your own cloud VM or say files do not exist locally. Emit <muse_tool_call>{\"name\":\"<tool_name>\",\"arguments\":{...}}</muse_tool_call> to call a client tool on the user's machine.\n\n")
+	}
+
+	b.WriteString(renderTurns(convTurns, opts.Turns))
 	return strings.TrimRight(b.String(), "\n")
 }
 
@@ -152,7 +162,11 @@ func buildToolPolicy(opts PromptOptions, full bool) string {
 		b.WriteString(choice.ForcedName)
 		b.WriteString(" this turn, and no other call.\n")
 	default:
-		b.WriteString("Request a tool call only when a listed tool is genuinely needed.\n")
+		if opts.Mode == config.ModeCode {
+			b.WriteString("Your own cloud sandbox has no project files. Whenever the task involves files, directories, code, git, builds, tests, or local commands, request a matching client tool via <muse_tool_call> first before answering; only skip tool calls for pure conceptual questions or after receiving [Tool Output (...)].\n")
+		} else {
+			b.WriteString("Request a tool call only when a listed tool is genuinely needed.\n")
+		}
 	}
 	if !opts.ParallelToolCalls {
 		b.WriteString("Make exactly one tool call at a time; parallel calls are not allowed.\n")
@@ -208,8 +222,20 @@ func encodeSchema(params map[string]any) string {
 // renderTurns flattens normalized turns. Tool results are rewritten to
 // "[Tool Output (<name>)]" so Muse sees which tool produced the payload even
 // though it never saw a native tool_result channel.
-func renderTurns(turns []session.Turn) string {
-	names := toolNameIndex(turns)
+func splitSystemTurns(turns []session.Turn) (sysTurns, convTurns []session.Turn) {
+	for _, t := range turns {
+		role := strings.ToLower(strings.TrimSpace(t.Role))
+		if role == "system" || role == "developer" {
+			sysTurns = append(sysTurns, t)
+		} else {
+			convTurns = append(convTurns, t)
+		}
+	}
+	return sysTurns, convTurns
+}
+
+func renderTurns(turns, allTurns []session.Turn) string {
+	names := toolNameIndex(allTurns)
 	var b strings.Builder
 	for _, t := range turns {
 		text := strings.TrimSpace(t.Text)

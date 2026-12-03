@@ -99,6 +99,7 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 		sseStarted := false
 		retried := false
 		repairedAny := false
+		var emittedProse strings.Builder
 
 		invalidateIfNeeded := func() error {
 			if !dispatched && !res.IsNew {
@@ -124,6 +125,7 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 					}
 					if emit := filter.Push(delta); emit != "" {
 						sseStarted = true
+						emittedProse.WriteString(emit)
 						_ = hooks.OnProseDelta(emit)
 					}
 				}
@@ -170,8 +172,10 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 		calls, remText, repaired, parseErr := tools.ParseAndRepair(chatRes.Text, nreq.Tools, nreq.ToolChoice, nreq.ParallelToolCalls)
 		repairedAny = repairedAny || repaired
 
-		if corrPrompt, shouldRetry := tools.NeedsCorrection(remText, calls, nreq.Tools, nreq.ToolChoice, nreq.ParallelToolCalls, parseErr); shouldRetry {
+		priorAttemptProse := ""
+		if corrPrompt, shouldRetry := tools.NeedsCorrectionWithContext(remText, calls, nreq.Tools, nreq.ToolChoice, nreq.ParallelToolCalls, tools.HasRecentToolOutput(nreq.Turns), parseErr); shouldRetry {
 			retried = true
+			priorAttemptProse = emittedProse.String()
 			chatRes, filter, err = attemptSend(corrPrompt)
 			if err != nil {
 				return err
@@ -205,7 +209,7 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 		finalTurns = append(finalTurns, nreq.Turns...)
 		finalTurns = append(finalTurns, session.Turn{
 			Role:         "assistant",
-			Text:         remText,
+			Text:         priorAttemptProse + remText,
 			ToolCallsRaw: encodeToolCallsCanonical(calls),
 		})
 		if err := s.deps.Sessions.Commit(res, string(nreq.Mode.Mode), topHash, schemaHash, finalTurns); err != nil {

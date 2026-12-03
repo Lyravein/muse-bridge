@@ -183,3 +183,33 @@ func TestSchemaHashStableAndChanges(t *testing.T) {
 		t.Fatal("SchemaHash(nil) must still produce a stable hash")
 	}
 }
+
+func TestBuildPrompt_CodeModePlacesSystemBeforeToolsAndRemindsBridge(t *testing.T) {
+	tools := sampleTools()
+	prompt := BuildPrompt(PromptOptions{
+		Mode:              config.ModeCode,
+		IsNewSession:      true,
+		Tools:             tools,
+		ToolChoice:        ToolChoice{Mode: "auto"},
+		ParallelToolCalls: true,
+		IncludeTools:      true,
+		Turns: []session.Turn{
+			{Role: "system", Text: "OpenCode huge system prompt anchor."},
+			{Role: "user", Text: "Read go.mod using read_file."},
+		},
+	})
+	sysIdx := strings.Index(prompt, "OpenCode huge system prompt anchor.")
+	toolsIdx := strings.Index(prompt, "[Available Tools]")
+	remIdx := strings.Index(prompt, "[Bridge Output Reminder]")
+	userIdx := strings.Index(prompt, "User: Read go.mod using read_file.")
+	if sysIdx < 0 || toolsIdx < 0 || remIdx < 0 || userIdx < 0 {
+		t.Fatalf("missing expected prompt sections in:\n%s", prompt)
+	}
+	if !(sysIdx < toolsIdx && toolsIdx < remIdx && remIdx < userIdx) {
+		t.Fatalf("expected system (%d) < tools (%d) < bridge reminder (%d) < user (%d):\n%s", sysIdx, toolsIdx, remIdx, userIdx, prompt)
+	}
+	lower := strings.ToLower(prompt)
+	if strings.Contains(lower, "only when a listed tool is genuinely needed") {
+		t.Fatalf("code mode auto policy must not use weak reluctance phrasing:\n%s", prompt)
+	}
+}

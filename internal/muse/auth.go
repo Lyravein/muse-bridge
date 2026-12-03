@@ -213,6 +213,9 @@ func (a *authClient) do(ctx context.Context, method, path string, cookies map[st
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, rotated, errf(ErrAuthRejected, "%s %s -> %d", method, path, resp.StatusCode)
 	}
+	if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
+		return nil, rotated, errf(ErrVMUnavailable, "%s %s -> %d: %s", method, path, resp.StatusCode, truncate(string(raw), 160))
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, rotated, fmt.Errorf("muse: %s %s -> %d: %s", method, path, resp.StatusCode, truncate(string(raw), 160))
 	}
