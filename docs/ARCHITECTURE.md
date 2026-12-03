@@ -30,6 +30,8 @@ Single-account OpenAI-compatible gateway for muse.ai, Pure Go, targeting headles
 
 - `internal/api/`: Go 1.22+ HTTP handlers (`router.go`, `auth.go`, `openai_types.go`, `chat.go`, `responses.go`, `images.go`, `admin.go`) serving OpenAI chat/responses/images/media endpoints, health checks, static dashboard files, and TLS/loopback-guarded `/admin/*` management APIs. Shared turn execution runs under `WithTurnLock` with pre-`Commit` persistence verification, 1x internal tool retry, and pre-header `502`/`500` vs post-flush terminal SSE error handling.
 
+- `web/`: Go `embed.FS` assets serving Option A 5-tab vanilla HTML/CSS/JS dashboard (`web/dashboard/`) with WCAG-verified light/dark themes and keyboard support, plus deterministic ZIP packaging (`ExtensionZipBytes`) of the MV3 Chrome extension (`web/extension/`) restricted to HTTPS and loopback tunnel origins.
+
 ## Key Design Decisions
 
 - **Loopback by default**: The gateway binds `127.0.0.1:18610`; non-loopback binds require both `MUSE_TLS_CERT` and `MUSE_TLS_KEY` or startup fails.

@@ -465,14 +465,14 @@
   - `func DashboardFS() (fs.FS, error)`
   - `func ExtensionZipBytes() ([]byte, error)` (builds valid in-memory ZIP from embedded `web/extension/` files)
 
-- [ ] **Step 1: Write failing test `web/embed_test.go`**
+- [x] **Step 1: Write failing test `web/embed_test.go`**
   - `TestWebAssets_DashboardAndExtensionZip`: asserts `DashboardFS()` opens `index.html`, `ExtensionZipBytes()` returns a valid `archive/zip` readable archive containing `manifest.json`, `background.js`, `popup.html`, and `popup.js`, verifies `manifest.json` declares `manifest_version: 3`, `permissions: ["cookies", "storage", "alarms"]`, `host_permissions: ["https://muse.ai/*"]`, and `optional_host_permissions: ["https://*/*", "http://127.0.0.1/*", "http://localhost/*"]` (asserting `"http://*/*"` is absent), and asserts `background.js` and `popup.js` validate `https:` or loopback (`127.0.0.1`/`localhost`) URLs via `isAllowedGatewayURL`.
 
-- [ ] **Step 2: Run test to verify failure**
+- [x] **Step 2: Run test to verify failure**
   Run: `go test ./web/...`
   Expected: FAIL.
 
-- [ ] **Step 3: Build Option A Compact Tabbed Dashboard (`web/dashboard/`)**
+- [x] **Step 3: Build Option A Compact Tabbed Dashboard (`web/dashboard/`)**
   Implement clean vanilla HTML/CSS/JS SPA (responsive for PC browser and narrow `scrcpy`):
   - Header bar: VM / Noise connection status badge, Extension last sync timestamp, Admin Key login modal (stored in `localStorage`, sent via `X-Admin-Key` header).
   - 5 tabs:
@@ -482,13 +482,13 @@
     4. **Galeri Gambar**: generated image thumbnails (`/v1/media/{name}`), metadata, delete button.
     5. **Tester & Extension**: mini playground for Chat / Code Tool Test / Image Generation + Download Extension ZIP button and setup steps.
 
-- [ ] **Step 4: Build Chrome Extension MV3 (`web/extension/`) and `web/embed.go`**
+- [x] **Step 4: Build Chrome Extension MV3 (`web/extension/`) and `web/embed.go`**
   - `manifest.json`: restricts `optional_host_permissions` to `["https://*/*", "http://127.0.0.1/*", "http://localhost/*"]` (`"http://*/*"` is never declared).
   - `background.js`: validates `isAllowedGatewayURL(gatewayUrl)` (`url.protocol === "https:"` or strict loopback `http://127.0.0.1` / `http://localhost`) before every fetch; runs debounced (5s) `chrome.cookies.onChanged` listener filtered to `muse.ai` auth cookies (`hatch_sess`, `hatch_native_auth_device`, `hatch_vml`, `hatch_gw`, `__Host-*`), plus `chrome.alarms` 30-minute periodic push via `chrome.cookies.getAll({url: "https://muse.ai"})` -> `POST <gatewayUrl>/admin/account/cookies` with `X-Admin-Key`.
   - `popup.html` + `popup.js`: inputs for `Gateway URL` (placeholder `https://your-host.ts.net` with note for `http://127.0.0.1:18610` via SSH/`adb forward`), `Admin Key`, `Auto-Sync` toggle; Save button validates `isAllowedGatewayURL` (rejecting non-loopback `http://` URLs with a clear error) BEFORE calling `chrome.permissions.request({origins: [origin + "/*"]})` and triggering immediate sync + status check.
   - `embed.go`: embeds `dashboard` and packs `extension` into deterministic ZIP bytes.
 
-- [ ] **Step 5: Update `docs/ARCHITECTURE.md`, run tests, and commit**
+- [x] **Step 5: Update `docs/ARCHITECTURE.md`, run tests, and commit**
   Run: `go test -v ./web/...`
   Expected: PASS.
   ```bash

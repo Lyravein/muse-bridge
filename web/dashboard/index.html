@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>muse-bridge Console</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Lewati ke konten utama</a>
+
+  <header class="topbar">
+    <div class="topbar-brand">
+      <h1>muse-bridge</h1>
+      <span id="conn-badge" class="status-pill status-warn" role="status" aria-live="polite">Memeriksa status...</span>
+    </div>
+    <div class="topbar-actions">
+      <span id="ext-sync-label" class="muted-meta">Sync extension: belum tercatat</span>
+      <button id="theme-toggle" type="button" class="btn btn-secondary" aria-label="Ganti tema tampilan">Tema: Gelap</button>
+      <button id="auth-btn" type="button" class="btn btn-primary">Kunci Admin</button>
+    </div>
+  </header>
+
+  <nav class="tab-bar" role="tablist" aria-label="Bagian konsol muse-bridge">
+    <button type="button" class="tab-btn active" role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" data-tab="overview">Overview &amp; Akun</button>
+    <button type="button" class="tab-btn" role="tab" id="tab-sessions" aria-selected="false" aria-controls="panel-sessions" data-tab="sessions">Side Chats <span id="tab-session-count">(0)</span></button>
+    <button type="button" class="tab-btn" role="tab" id="tab-logs" aria-selected="false" aria-controls="panel-logs" data-tab="logs">Log &amp; Tool Calls</button>
+    <button type="button" class="tab-btn" role="tab" id="tab-media" aria-selected="false" aria-controls="panel-media" data-tab="media">Galeri Gambar</button>
+    <button type="button" class="tab-btn" role="tab" id="tab-tester" aria-selected="false" aria-controls="panel-tester" data-tab="tester">Tester &amp; Extension</button>
+  </nav>
+
+  <main id="main-content" class="container">
+    <div id="global-alert" class="alert hidden" role="alert"></div>
+
+    <section id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview">
+      <div class="grid-two">
+        <article class="card">
+          <h2>Status Akun &amp; Tunnel</h2>
+          <dl class="kv-list" id="status-kv">
+            <div><dt>Koneksi Noise</dt><dd id="st-connected">-</dd></div>
+            <div><dt>VM Status</dt><dd id="st-vm">-</dd></div>
+            <div><dt>Session Cookie</dt><dd id="st-cookie">-</dd></div>
+            <div><dt>Antrean Worker</dt><dd id="st-queue">0</dd></div>
+            <div><dt>Pembaruan Terakhir</dt><dd id="st-renew">-</dd></div>
+            <div><dt>Error Terakhir</dt><dd id="st-err">Tidak ada</dd></div>
+          </dl>
+          <div class="btn-row">
+            <button id="btn-wake" type="button" class="btn btn-primary">Wake / Renew VM</button>
+            <button id="btn-test-conn" type="button" class="btn btn-secondary">Test Koneksi</button>
+          </div>
+        </article>
+
+        <article class="card">
+          <h2>Endpoint &amp; API Key Klien</h2>
+          <div class="field-group">
+            <label for="base-url-input">OpenAI Base URL</label>
+            <div class="inline-copy">
+              <input id="base-url-input" type="text" readonly>
+              <button id="btn-copy-url" type="button" class="btn btn-secondary">Salin</button>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="api-key-input">API Key (/v1/*)</label>
+            <div class="inline-copy">
+              <input id="api-key-input" type="password" readonly placeholder="Masukkan Admin Key dahulu">
+              <button id="btn-toggle-key" type="button" class="btn btn-secondary">Lihat</button>
+              <button id="btn-copy-key" type="button" class="btn btn-secondary">Salin</button>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="btn-rotate-key" type="button" class="btn btn-danger">Rotate API Key</button>
+          </div>
+        </article>
+      </div>
+
+      <div class="grid-two top-gap">
+        <article class="card">
+          <h2>Update Cookie Manual</h2>
+          <form id="cookie-form">
+            <div class="field-group">
+              <label for="cookie-input">Cookie header, JSON object, atau EditThisCookie array</label>
+              <textarea id="cookie-input" rows="4" placeholder="Cookie: hatch_sess=...; __Host-..." required></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Simpan Cookie</button>
+          </form>
+        </article>
+
+        <article class="card">
+          <h2>Pemetaan Model &amp; Mode</h2>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Model ID</th><th>Mode</th><th>Perilaku</th></tr>
+              </thead>
+              <tbody id="models-tbody">
+                <tr><td colspan="3" class="state-cell">Memuat daftar model...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section id="panel-sessions" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-sessions">
+      <div class="panel-header">
+        <h2>Side Chats Aktif</h2>
+        <button id="btn-refresh-sessions" type="button" class="btn btn-secondary">Muat Ulang</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Scope</th><th>Mode</th><th>Status</th><th>Turns</th><th>Diperbarui</th><th>Aksi</th></tr>
+          </thead>
+          <tbody id="sessions-tbody">
+            <tr><td colspan="6" class="state-cell">Memuat side chats...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-logs" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-logs">
+      <div class="panel-header">
+        <h2>Log Request &amp; Tool Calls</h2>
+        <button id="btn-refresh-logs" type="button" class="btn btn-secondary">Muat Ulang</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Waktu</th><th>Endpoint</th><th>Model</th><th>Status</th><th>Latency</th><th>Tools</th><th>Detail</th></tr>
+          </thead>
+          <tbody id="logs-tbody">
+            <tr><td colspan="7" class="state-cell">Memuat log request...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-media" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-media">
+      <div class="panel-header">
+        <h2>Galeri Gambar Tersimpan</h2>
+        <button id="btn-refresh-media" type="button" class="btn btn-secondary">Muat Ulang</button>
+      </div>
+      <div id="media-grid" class="media-grid">
+        <p class="state-box">Memuat galeri gambar...</p>
+      </div>
+    </section>
+
+    <section id="panel-tester" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-tester">
+      <div class="grid-two">
+        <article class="card">
+          <h2>Tester API</h2>
+          <form id="tester-form">
+            <div class="field-group">
+              <label for="tester-kind">Jenis Pengujian</label>
+              <select id="tester-kind">
+                <option value="chat">Chat / Code Mode (/v1/chat/completions)</option>
+                <option value="image">Image Generation (/v1/images/generations)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="tester-model">Model</label>
+              <select id="tester-model">
+                <option value="muse-chat">muse-chat (chat)</option>
+                <option value="muse-code">muse-code (code)</option>
+                <option value="muse-image">muse-image (image)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="tester-prompt">Prompt</label>
+              <textarea id="tester-prompt" rows="3" placeholder="Tulis prompt uji coba di sini..." required></textarea>
+            </div>
+            <button id="btn-run-test" type="submit" class="btn btn-primary">Kirim Request Test</button>
+          </form>
+          <div id="tester-output" class="tester-output hidden" aria-live="polite"></div>
+        </article>
+
+        <article class="card">
+          <h2>Chrome Extension MV3 (Auto-Sync)</h2>
+          <p>Extension memantau perubahan cookie `muse.ai` di browser PC dan mengirimkannya ke gateway hanya melalui HTTPS atau loopback tunnel (`127.0.0.1` / `localhost`).</p>
+          <ol class="setup-steps">
+            <li>Unduh arsip extension lewat tombol di bawah dan ekstrak folder ke PC.</li>
+            <li>Buka `chrome://extensions`, aktifkan Developer mode, lalu klik Load unpacked.</li>
+            <li>Masukkan URL gateway terenkripsi (misal `https://host-anda.ts.net` dari Tailscale Serve, atau `http://127.0.0.1:18610` melalui `ssh -L` / `adb forward`) serta Admin Key.</li>
+            <li>Extension akan sinkronisasi otomatis setiap cookie berubah dan tiap 30 menit.</li>
+          </ol>
+          <button id="btn-download-ext" type="button" class="btn btn-primary">Unduh Extension ZIP</button>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card">
+      <h2 id="auth-modal-title">Masukkan Admin Key</h2>
+      <p>Kunci disimpan di `localStorage` browser ini dan dikirim melalui header `X-Admin-Key`. Jangan jalankan di jaringan HTTP polos non-tunnel.</p>
+      <form id="auth-form">
+        <div class="field-group">
+          <label for="admin-key-input">ADMIN_KEY</label>
+          <input id="admin-key-input" type="password" placeholder="m2a_adm_..." required autocomplete="current-password">
+        </div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary">Simpan &amp; Muat Konsol</button>
+          <button id="btn-close-auth" type="button" class="btn btn-secondary">Tutup</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="log-drawer" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+    <div class="modal-card modal-wide">
+      <div class="panel-header">
+        <h2 id="drawer-title">Detail Request</h2>
+        <button id="btn-close-drawer" type="button" class="btn btn-secondary">Tutup</button>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
