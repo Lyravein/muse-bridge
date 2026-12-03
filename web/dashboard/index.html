@@ -176,11 +176,11 @@
 
         <article class="card">
           <h2>Chrome Extension MV3 (Auto-Sync)</h2>
-          <p>Extension memantau perubahan cookie `muse.ai` di browser PC dan mengirimkannya ke gateway hanya melalui HTTPS atau loopback tunnel (`127.0.0.1` / `localhost`).</p>
+          <p>Extension memantau perubahan cookie <code>muse.ai</code> di browser PC dan mengirimkannya ke gateway hanya melalui HTTPS atau loopback tunnel (<code>127.0.0.1</code> / <code>localhost</code>).</p>
           <ol class="setup-steps">
             <li>Unduh arsip extension lewat tombol di bawah dan ekstrak folder ke PC.</li>
-            <li>Buka `chrome://extensions`, aktifkan Developer mode, lalu klik Load unpacked.</li>
-            <li>Masukkan URL gateway terenkripsi (misal `https://host-anda.ts.net` dari Tailscale Serve, atau `http://127.0.0.1:18610` melalui `ssh -L` / `adb forward`) serta Admin Key.</li>
+            <li>Buka <code>chrome://extensions</code>, aktifkan Developer mode, lalu klik Load unpacked.</li>
+            <li>Masukkan URL gateway terenkripsi (misal <code>https://host-anda.ts.net</code> dari Tailscale Serve, atau <code>http://127.0.0.1:18610</code> melalui <code>ssh -L</code> / <code>adb forward</code>) serta Admin Key.</li>
             <li>Extension akan sinkronisasi otomatis setiap cookie berubah dan tiap 30 menit.</li>
           </ol>
           <button id="btn-download-ext" type="button" class="btn btn-primary">Unduh Extension ZIP</button>
@@ -192,7 +192,7 @@
   <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
     <div class="modal-card">
       <h2 id="auth-modal-title">Masukkan Admin Key</h2>
-      <p>Kunci disimpan di `localStorage` browser ini dan dikirim melalui header `X-Admin-Key`. Jangan jalankan di jaringan HTTP polos non-tunnel.</p>
+      <p>Kunci disimpan di <code>localStorage</code> browser ini dan dikirim melalui header <code>X-Admin-Key</code>. Jangan jalankan di jaringan HTTP polos non-tunnel.</p>
       <form id="auth-form">
         <div class="field-group">
           <label for="admin-key-input">ADMIN_KEY</label>
