@@ -578,3 +578,65 @@ func TestChatCompletions_StreamingRetryReusesSideChatWhenClientEchoesStreamedPro
 		t.Fatalf("expected side chat reuse (1 side chat started), got %d (seen sids=%v)", env.client.startedCount(), seenSids)
 	}
 }
+
+func TestChatCompletions_StreamingSameChunkProseAndToolCallReusesSideChat(t *testing.T) {
+	env := newTestEnv(t)
+	attempt := 0
+	env.client.sendFn = func(ctx context.Context, sid, prompt string, onBefore func() error, onDelta func(string, bool)) (muse.ChatResult, error) {
+		attempt++
+		if onBefore != nil {
+			_ = onBefore()
+		}
+		if attempt == 1 {
+			reply := "Mencari:\n\n<muse_tool_call>{\"name\":\"read_file\",\"arguments\":{\"path\":\"go.mod\"}}</muse_tool_call>"
+			if onDelta != nil {
+				onDelta(reply, true)
+			}
+			return muse.ChatResult{Text: reply}, nil
+		}
+		return muse.ChatResult{Text: "done"}, nil
+	}
+	toolSchema := []any{map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":       "read_file",
+			"parameters": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}, "required": []string{"path"}},
+		},
+	}}
+	rec1 := env.doJSON(http.MethodPost, "/v1/chat/completions", map[string]any{
+		"model":       "muse-code",
+		"stream":      true,
+		"messages":    []any{userMsg("baca go.mod")},
+		"tools":       toolSchema,
+		"tool_choice": "auto",
+	}, apiHeaders(env), false)
+	if rec1.Code != http.StatusOK || !strings.Contains(rec1.Body.String(), `"Mencari:`) {
+		t.Fatalf("turn 1 lost prose before tag: code=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+
+	rec2 := env.doJSON(http.MethodPost, "/v1/chat/completions", map[string]any{
+		"model":  "muse-code",
+		"stream": true,
+		"messages": []any{
+			userMsg("baca go.mod"),
+			map[string]any{
+				"role":    "assistant",
+				"content": "Mencari:\n\n",
+				"tool_calls": []any{map[string]any{
+					"id":       "call_1",
+					"type":     "function",
+					"function": map[string]any{"name": "read_file", "arguments": `{"path":"go.mod"}`},
+				}},
+			},
+			map[string]any{"role": "tool", "tool_call_id": "call_1", "content": "module muse-bridge"},
+		},
+		"tools":       toolSchema,
+		"tool_choice": "auto",
+	}, apiHeaders(env), false)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("turn 2 failed: %d %s", rec2.Code, rec2.Body.String())
+	}
+	if env.client.startedCount() != 1 {
+		t.Fatalf("expected side chat reuse, got %d", env.client.startedCount())
+	}
+}

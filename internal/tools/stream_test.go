@@ -103,3 +103,13 @@ func TestStreamFilter_NoToolsFlushesEverything(t *testing.T) {
 		t.Fatalf("no-tools flush = %q, want empty", got)
 	}
 }
+
+func TestStreamFilter_SameChunkProseBeforeToolTagIsPreserved(t *testing.T) {
+	for _, tag := range []string{"muse_tool_call", "tool_call"} {
+		f := NewStreamFilter(true, ToolChoice{Mode: "auto"}, []string{"read_file"})
+		emitted := f.Push("Intro prose: <"+tag+">{\"name\":\"read_file\"}</"+tag+">") + f.Flush()
+		if emitted != "Intro prose: " {
+			t.Fatalf("tag=%s single-chunk prose before tool tag = %q, want %q", tag, emitted, "Intro prose: ")
+		}
+	}
+}

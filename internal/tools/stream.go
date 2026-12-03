@@ -198,11 +198,13 @@ func (f *StreamFilter) scanProse(out *strings.Builder, final bool) bool {
 		rest := f.held[tagAt:]
 		switch {
 		case strings.HasPrefix(rest, openMuseTag):
+			out.WriteString(f.held[:tagAt])
 			f.held = rest
 			f.closer = closeMuseTag
 			f.state = stateTag
 			return false
 		case strings.HasPrefix(rest, openPlainTag):
+			out.WriteString(f.held[:tagAt])
 			f.held = rest
 			f.closer = closePlainTag
 			f.state = stateTag
