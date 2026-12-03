@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -105,7 +106,7 @@ func TestWorker_AutoReconnectsOnlyBeforeSendWrite(t *testing.T) {
 	// strictly before onBeforeSend, so a pre-send reconnect is safe.
 	var dropped int32
 	up.dropHook = func(r recordedRequest) bool {
-		if r.Path == "/chat/history" && atomic.CompareAndSwapInt32(&dropped, 0, 1) {
+		if strings.HasPrefix(r.Path, "/chat/history") && atomic.CompareAndSwapInt32(&dropped, 0, 1) {
 			return true
 		}
 		return false
@@ -240,5 +241,58 @@ func TestWorker_CancelledWhileQueuedNeverRuns(t *testing.T) {
 	}
 	if atomic.LoadInt32(&secondRan) != 0 {
 		t.Fatalf("cancelled queued job executed")
+	}
+}
+
+func TestWorker_UpdateCookiesMidChatDoesNotKillActiveTunnel(t *testing.T) {
+	vm := &fakeVM{history: func(_ string, poll int) []fakeHistoryEvent {
+		if poll <= 2 {
+			return []fakeHistoryEvent{{Seq: 1, Name: "message.user"}}
+		}
+		return []fakeHistoryEvent{
+			{Seq: 1, Name: "message.user"},
+			{Seq: 2, Name: "message.assistant", MessageID: "m2", DisplayText: "alive", Status: "completed"},
+		}
+	}}
+	d, _, _ := newSessionTestClient(t, vm)
+	d.cfg.PollInterval = 15 * time.Millisecond
+
+	var dials int32
+	origDial := d.dialOverride
+	d.dialOverride = func(ctx context.Context) (Tunnel, error) {
+		atomic.AddInt32(&dials, 1)
+		return origDial(ctx)
+	}
+
+	done := make(chan error, 1)
+	var text string
+	go func() {
+		r, err := d.SendChat(context.Background(), "sess-sync", "hi", nil, nil)
+		text = r.Text
+		done <- err
+	}()
+
+	// Wait until SendChat is actively polling on poll 1, then push extension cookies concurrently.
+	deadline := time.Now().Add(2 * time.Second)
+	for vm.pollCount("sess-sync") == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if _, err := d.UpdateCookies(context.Background(), map[string]string{"hatch_sess": "rotated-ext"}, nil, true); err != nil {
+		t.Fatalf("UpdateCookies: %v", err)
+	}
+
+	if err := <-done; err != nil {
+		t.Fatalf("SendChat interrupted by UpdateCookies: %v", err)
+	}
+	if text != "alive" {
+		t.Fatalf("text = %q, want alive", text)
+	}
+
+	// Subsequent job must reconnect lazily to pick up updated cookies.
+	if _, err := d.StartSideChat(context.Background(), "after-sync"); err != nil {
+		t.Fatalf("StartSideChat after sync: %v", err)
+	}
+	if atomic.LoadInt32(&dials) < 1 {
+		t.Fatalf("expected subsequent job to dial fresh tunnel after cookie update, dials=%d", atomic.LoadInt32(&dials))
 	}
 }

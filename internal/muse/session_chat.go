@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -144,7 +145,7 @@ func (d *DirectClient) SendChat(ctx context.Context, sessionID string, prompt st
 func readBaseline(ctx context.Context, tun Tunnel, sessionID string) (int64, error) {
 	reply, err := tun.CallJSON(ctx, CallRequest{
 		Method: "chat.history",
-		Body:   map[string]any{"limit": 1, "session_id": sessionID},
+		Query:  url.Values{"limit": {"1"}, "session_id": {sessionID}},
 	})
 	if err != nil {
 		return 0, err
@@ -181,7 +182,7 @@ func pollChat(ctx context.Context, d *DirectClient, tun Tunnel, sessionID, promp
 		}
 		reply, err := tun.CallJSON(ctx, CallRequest{
 			Method: "chat.history",
-			Body:   map[string]any{"limit": chatPollLimit, "session_id": sessionID},
+			Query:  url.Values{"limit": {strconv.Itoa(chatPollLimit)}, "session_id": {sessionID}},
 		})
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -329,6 +330,15 @@ func decodeHistoryEvent(m map[string]any) historyEvent {
 		if ev.name == "delta.presentation" {
 			ev.presentation = decodePresentation(payload)
 		}
+	}
+	if ev.text == "" {
+		ev.text = stringField(m, "display_text")
+	}
+	if ev.text == "" {
+		ev.text = stringField(m, "text")
+	}
+	if ev.text == "" {
+		ev.text = stringField(m, "content")
 	}
 	return ev
 }

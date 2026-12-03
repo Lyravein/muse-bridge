@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -82,7 +83,7 @@ func (d *DirectClient) pollPresentation(ctx context.Context, tun Tunnel, session
 
 		reply, err := tun.CallJSON(ctx, CallRequest{
 			Method: "chat.history",
-			Body:   map[string]any{"limit": chatPollLimit, "session_id": sessionID},
+			Query:  url.Values{"limit": {strconv.Itoa(chatPollLimit)}, "session_id": {sessionID}},
 		})
 		if err != nil {
 			return ImageResult{}, err

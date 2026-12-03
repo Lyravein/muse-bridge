@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -142,11 +143,14 @@ func (n *noiseConn) exchange(ctx context.Context, req CallRequest) ([]byte, Resp
 // writeRequest serializes and encrypts one request envelope. Callers must
 // hold callMu (or accept that a Send may interleave with an exchange).
 func (n *noiseConn) writeRequest(ctx context.Context, req CallRequest) (int64, error) {
-	route, path, err := n.routeFor(req)
+	route, path, bodyInput, err := n.routeFor(req)
 	if err != nil {
 		return 0, err
 	}
-	body, err := marshalBody(req.Body)
+	if route.HTTP == http.MethodGet || route.RequestBody == "empty" {
+		bodyInput = nil
+	}
+	body, err := marshalBody(bodyInput)
 	if err != nil {
 		return 0, err
 	}
@@ -166,16 +170,24 @@ func (n *noiseConn) writeRequest(ctx context.Context, req CallRequest) (int64, e
 	return sid, nil
 }
 
-func (n *noiseConn) routeFor(req CallRequest) (Route, string, error) {
+func (n *noiseConn) routeFor(req CallRequest) (Route, string, any, error) {
 	route, ok := n.codec.LookupRoute(req.Method)
 	path := req.PathOverride
 	if !ok {
 		// Raw media reads are not in routes.json: the web client requests
 		// GET /media/raw/<path> directly over the tunnel.
 		if path == "" {
-			return Route{}, "", fmt.Errorf("muse: unknown route %q", req.Method)
+			return Route{}, "", nil, fmt.Errorf("muse: unknown route %q", req.Method)
 		}
 		route = Route{Method: req.Method, HTTP: "GET", Path: path}
+	}
+	query := req.Query
+	body := req.Body
+	if route.HTTP == http.MethodGet && len(query) == 0 && body != nil {
+		if promoted := bodyToQuery(body); len(promoted) > 0 {
+			query = promoted
+			body = nil
+		}
 	}
 	if path == "" {
 		path = route.Path
@@ -183,8 +195,8 @@ func (n *noiseConn) routeFor(req CallRequest) (Route, string, error) {
 			path = strings.ReplaceAll(path, "{"+k+"}", url.PathEscape(v))
 		}
 	}
-	if len(req.Query) > 0 {
-		qs := req.Query.Encode()
+	if len(query) > 0 {
+		qs := query.Encode()
 		if qs != "" {
 			sep := "?"
 			if strings.Contains(path, "?") {
@@ -193,7 +205,28 @@ func (n *noiseConn) routeFor(req CallRequest) (Route, string, error) {
 			path += sep + qs
 		}
 	}
-	return route, path, nil
+	return route, path, body, nil
+}
+
+func bodyToQuery(body any) url.Values {
+	q := url.Values{}
+	switch m := body.(type) {
+	case map[string]any:
+		for k, v := range m {
+			if v == nil {
+				continue
+			}
+			q.Set(k, fmt.Sprint(v))
+		}
+	case map[string]string:
+		for k, v := range m {
+			if v == "" {
+				continue
+			}
+			q.Set(k, v)
+		}
+	}
+	return q
 }
 
 // sendEnvelope encrypts and writes one ServiceRequest, chunking it when the

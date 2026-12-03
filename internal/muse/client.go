@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -86,6 +87,8 @@ type DirectClient struct {
 
 	mu          sync.Mutex
 	tunnel      Tunnel
+	cookieGen   uint64
+	tunnelGen   uint64
 	vmID        string
 	vmState     string
 	sessionStat string
@@ -118,9 +121,13 @@ func newDirectClient(cfg *config.Config, st *store.Store, keepalive bool) (*Dire
 		codec: codec,
 		auth:  newAuthClient(st),
 	}
-	if acct := st.Account(); acct.VMID != "" {
+	if acct := st.Account(); acct.VMID != "" || !acct.LastExtSyncAt.IsZero() || !acct.LastRenewedAt.IsZero() {
 		d.vmID = acct.VMID
 		d.vmState = acct.VMState
+		d.sessionStat = acct.SessionStatus
+		d.lastRenewed = acct.LastRenewedAt
+		d.lastExtSync = acct.LastExtSyncAt
+		d.lastErr = acct.LastError
 	}
 	d.w = newWorker(d)
 	if keepalive {
@@ -185,17 +192,17 @@ func (d *DirectClient) UpdateCookies(ctx context.Context, cookies map[string]str
 	acct.Cookies = cookies
 	acct.CookieExpires = expires
 	acct.LastError = ""
+	d.mu.Lock()
+	d.cookieGen++
 	if fromExtension {
-		d.mu.Lock()
 		d.lastExtSync = time.Now()
 		acct.LastExtSyncAt = d.lastExtSync
-		d.mu.Unlock()
 	}
+	d.mu.Unlock()
 	if err := d.st.SaveAccount(acct); err != nil {
 		d.setLastError(err.Error())
 		return d.Status(), err
 	}
-	d.dropTunnel()
 	return d.Status(), nil
 }
 
@@ -254,7 +261,7 @@ func (d *DirectClient) TestConnection(ctx context.Context) (StatusSnapshot, erro
 		return snap, err
 	}
 	if err := d.run(ctx, func(ctx context.Context, tun Tunnel) error {
-		_, err := tun.CallJSON(ctx, CallRequest{Method: "chat.history", Body: map[string]any{"limit": 1}})
+		_, err := tun.CallJSON(ctx, CallRequest{Method: "chat.history", Query: url.Values{"limit": {"1"}}})
 		return err
 	}); err != nil {
 		return d.Status(), err
@@ -311,18 +318,30 @@ func (d *DirectClient) run(ctx context.Context, fn opFunc) error {
 	return d.w.submit(ctx, fn)
 }
 
-// currentTunnel returns the live tunnel, dialing lazily.
+// currentTunnel returns the live tunnel, dialing lazily or refreshing between
+// jobs when UpdateCookies rotated credentials while an earlier tunnel existed.
 func (d *DirectClient) currentTunnel(ctx context.Context) (Tunnel, error) {
 	d.mu.Lock()
 	if d.closed {
 		d.mu.Unlock()
 		return nil, errors.New("muse: client closed")
 	}
-	if tun := d.tunnel; tun != nil {
-		d.mu.Unlock()
-		return tun, nil
+	var stale Tunnel
+	if d.tunnel != nil {
+		if d.tunnelGen == d.cookieGen {
+			tun := d.tunnel
+			d.mu.Unlock()
+			return tun, nil
+		}
+		stale = d.tunnel
+		d.tunnel = nil
 	}
+	dialGen := d.cookieGen
 	d.mu.Unlock()
+
+	if stale != nil {
+		_ = stale.Close()
+	}
 
 	tun, err := d.dial(ctx)
 	if err != nil {
@@ -335,6 +354,7 @@ func (d *DirectClient) currentTunnel(ctx context.Context) (Tunnel, error) {
 		return d.tunnel, nil
 	}
 	d.tunnel = tun
+	d.tunnelGen = dialGen
 	d.mu.Unlock()
 	return tun, nil
 }

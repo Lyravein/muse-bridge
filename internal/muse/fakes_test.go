@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
@@ -119,7 +120,11 @@ func (f *fakeVM) recordStream() {
 }
 
 func (f *fakeVM) handle(req recordedRequest) (int, []byte, [][2]string) {
-	switch req.Path {
+	basePath := req.Path
+	if u, err := url.Parse(req.Path); err == nil && u.Path != "" {
+		basePath = u.Path
+	}
+	switch basePath {
 	case "/session/start":
 		return 200, []byte(`{"ok":true,"result":{"session_id":"sess-new"}}`), nil
 	case "/session/rename":
@@ -178,10 +183,15 @@ func trimRawPath(path string) (string, bool) {
 
 func (f *fakeVM) historyReply(req recordedRequest) (int, []byte, [][2]string) {
 	sessionID := ""
-	var scope map[string]any
-	if err := json.Unmarshal(req.Body, &scope); err == nil {
-		if s, ok := scope["session_id"].(string); ok {
-			sessionID = s
+	if u, err := url.Parse(req.Path); err == nil {
+		sessionID = u.Query().Get("session_id")
+	}
+	if sessionID == "" {
+		var scope map[string]any
+		if err := json.Unmarshal(req.Body, &scope); err == nil {
+			if s, ok := scope["session_id"].(string); ok {
+				sessionID = s
+			}
 		}
 	}
 	f.mu.Lock()

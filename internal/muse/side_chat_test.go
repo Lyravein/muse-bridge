@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -131,7 +132,7 @@ func TestChatOperationsRejectEmptySessionID(t *testing.T) {
 		}
 	}
 	for _, r := range up.requestsSnapshot() {
-		if r.Path == "/chat/stream" || r.Path == "/chat/history" {
+		if r.Path == "/chat/stream" || strings.HasPrefix(r.Path, "/chat/history") {
 			t.Fatalf("%s issued an unscoped upstream chat request", r.Path)
 		}
 	}
@@ -156,10 +157,10 @@ func TestTestConnection_VerifiesTunnelWithOneHistoryRead(t *testing.T) {
 
 	var historyReads, streamWrites int
 	for _, r := range up.requestsSnapshot() {
-		switch r.Path {
-		case "/chat/history":
+		switch {
+		case strings.HasPrefix(r.Path, "/chat/history"):
 			historyReads++
-		case "/chat/stream":
+		case r.Path == "/chat/stream":
 			streamWrites++
 		}
 	}

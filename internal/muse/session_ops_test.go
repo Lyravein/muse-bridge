@@ -134,3 +134,41 @@ func TestSendChat_OnBeforeSendErrorAbortsBeforeWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestSendChat_UsesQueryParamsForHistoryAndNotBody(t *testing.T) {
+	vm := &fakeVM{history: func(sessionID string, poll int) []fakeHistoryEvent {
+		if sessionID != "sess-q" {
+			t.Errorf("history received sessionID=%q, want sess-q", sessionID)
+		}
+		if poll == 1 {
+			return []fakeHistoryEvent{{Seq: 1, Name: "message.user"}}
+		}
+		return []fakeHistoryEvent{
+			{Seq: 1, Name: "message.user"},
+			{Seq: 2, Name: "message.assistant", MessageID: "m2", DisplayText: "Hai", Status: "completed"},
+		}
+	}}
+	d, _, up := newSessionTestClient(t, vm)
+	res, err := d.SendChat(context.Background(), "sess-q", "hai", nil, nil)
+	if err != nil {
+		t.Fatalf("SendChat: %v", err)
+	}
+	if res.Text != "Hai" {
+		t.Fatalf("res.Text = %q, want Hai", res.Text)
+	}
+	histCalls := 0
+	for _, r := range up.requestsSnapshot() {
+		if len(r.Path) >= len("/chat/history") && r.Path[:len("/chat/history")] == "/chat/history" {
+			histCalls++
+			if len(r.Body) != 0 {
+				t.Fatalf("GET /chat/history sent non-empty body: %q", string(r.Body))
+			}
+			if r.Path == "/chat/history" {
+				t.Fatalf("GET /chat/history missing query params: %q", r.Path)
+			}
+		}
+	}
+	if histCalls < 2 {
+		t.Fatalf("expected >=2 chat.history calls, got %d", histCalls)
+	}
+}
