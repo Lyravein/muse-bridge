@@ -117,11 +117,14 @@ func TestWebAssets_DashboardAndExtensionZip(t *testing.T) {
 		}
 	}
 
-	if _, hasDefaultPopup := manifest.Action["default_popup"]; hasDefaultPopup {
-		t.Fatalf("manifest.json must use action.onClicked floating window instead of default_popup")
+	if gotPopup, _ := manifest.Action["default_popup"].(string); gotPopup != "popup.html" {
+		t.Fatalf("manifest.json action.default_popup expected popup.html, got %q", gotPopup)
 	}
-	if !strings.Contains(files["background.js"], "chrome.action.onClicked") || !strings.Contains(files["background.js"], "chrome.windows.create") {
-		t.Fatalf("background.js must open a floating popup window on icon click")
+	if !strings.Contains(files["background.js"], "chrome.permissions.onAdded") {
+		t.Fatalf("background.js must handle chrome.permissions.onAdded for auto-sync after permission grant")
+	}
+	if !strings.Contains(files["popup.js"], "draftGatewayUrl") || !strings.Contains(files["popup.js"], "chrome.tabs.create") {
+		t.Fatalf("popup.js must support draft saving and open-in-tab fallback")
 	}
 	for _, name := range []string{"background.js", "popup.js"} {
 		src := files[name]

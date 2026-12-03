@@ -5,26 +5,32 @@
   <title>muse-bridge Cookie Sync</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
-    body { min-width: 320px; max-width: 440px; margin: 0 auto; padding: 16px; font-family: system-ui, sans-serif; font-size: 13px; background: #f4f4f0; color: #141413; }
-    h1 { font-size: 16px; margin: 0 0 12px; }
+    body { width: 340px; margin: 0 auto; padding: 14px; font-family: system-ui, sans-serif; font-size: 13px; background: #f4f4f0; color: #141413; }
+    body.tab-mode { width: 100%; max-width: 440px; padding: 24px 16px; }
+    .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+    h1 { font-size: 15px; margin: 0; }
     label { display: block; font-weight: 600; margin-bottom: 4px; }
-    input[type="text"], input[type="password"] { width: 100%; min-height: 38px; padding: 7px 9px; margin-bottom: 10px; border: 1px solid #78756c; border-radius: 4px; background: #fff; color: #141413; }
+    input[type="text"], input[type="password"] { width: 100%; min-height: 36px; padding: 6px 8px; margin-bottom: 10px; border: 1px solid #78756c; border-radius: 4px; background: #fff; color: #141413; }
     input:focus-visible, button:focus-visible { outline: 2px solid #0f5c4d; outline-offset: 2px; }
     code { background: #ebeae4; padding: 1px 4px; border-radius: 3px; font-family: ui-monospace, monospace; font-size: 11px; }
-    .hint { font-size: 11px; line-height: 1.45; color: #52504a; margin: -6px 0 12px; }
-    .row { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+    .hint { font-size: 11px; line-height: 1.45; color: #52504a; margin: -6px 0 10px; }
+    .row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
     .row label { margin: 0; font-weight: 500; cursor: pointer; }
-    button { width: 100%; min-height: 40px; padding: 9px 12px; border: 0; border-radius: 4px; background: #0f5c4d; color: #fff; font-weight: 600; cursor: pointer; }
+    .btn-primary { width: 100%; min-height: 38px; padding: 8px 12px; border: 0; border-radius: 4px; background: #0f5c4d; color: #fff; font-weight: 600; cursor: pointer; }
+    .btn-secondary { min-height: 30px; padding: 4px 10px; border: 1px solid #78756c; border-radius: 4px; background: #ebeae4; color: #141413; font-size: 12px; font-weight: 600; cursor: pointer; }
     button:hover { filter: brightness(0.95); }
-    #status { margin-top: 12px; font-size: 12px; line-height: 1.4; min-height: 18px; word-break: break-word; }
+    #status { margin-top: 10px; font-size: 12px; line-height: 1.4; min-height: 18px; word-break: break-word; }
   </style>
 </head>
 <body>
-  <h1>muse-bridge Sync</h1>
+  <div class="head">
+    <h1>muse-bridge Sync</h1>
+    <button id="open-tab-btn" type="button" class="btn-secondary">Buka di Tab</button>
+  </div>
   <form id="sync-form">
     <label for="gateway-url">Gateway URL (HTTPS atau tunnel loopback)</label>
     <input id="gateway-url" type="text" placeholder="https://your-host.ts.net" required>
-    <p class="hint">Gunakan HTTPS (misal Tailscale Serve / TLS lokal) atau <code>http://127.0.0.1:18610</code> via <code>ssh -L</code> / <code>adb forward</code>. Jendela ini tetap terbuka saat Alt+Tab.</p>
+    <p class="hint">Gunakan HTTPS (misal Tailscale Serve / TLS lokal) atau <code>http://127.0.0.1:18610</code> via <code>ssh -L</code> / <code>adb forward</code>. Draft tersimpan otomatis saat Alt+Tab.</p>
 
     <label for="admin-key">Admin Key</label>
     <input id="admin-key" type="password" placeholder="m2a_adm_..." required>
@@ -34,7 +40,7 @@
       <label for="auto-sync">Auto-sync setiap cookie berubah (30m fallback)</label>
     </div>
 
-    <button type="submit">Simpan &amp; Sinkronkan Sekarang</button>
+    <button type="submit" class="btn-primary">Simpan &amp; Sinkronkan Sekarang</button>
   </form>
   <div id="status" role="status" aria-live="polite"></div>
   <script src="popup.js"></script>

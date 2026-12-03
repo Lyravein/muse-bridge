@@ -18,14 +18,24 @@ function isAllowedGatewayURL(rawUrl) {
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
+  const params = new URLSearchParams(window.location.search);
+  const openTabBtn = document.getElementById("open-tab-btn");
+  if (params.get("tab") === "1") {
+    document.body.classList.add("tab-mode");
+    openTabBtn.style.display = "none";
+  }
+  openTabBtn.addEventListener("click", () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL("popup.html?tab=1") });
+  });
+
   const urlEl = document.getElementById("gateway-url");
   const keyEl = document.getElementById("admin-key");
   const autoEl = document.getElementById("auto-sync");
   const statusEl = document.getElementById("status");
 
-  const stored = await chrome.storage.local.get(["gatewayUrl", "adminKey", "autoSync", "lastSyncAt", "lastSyncError"]);
+  const stored = await chrome.storage.local.get(["gatewayUrl", "adminKey", "autoSync", "lastSyncAt", "lastSyncCount", "lastSyncError"]);
   const draft = chrome.storage.session
-    ? await chrome.storage.session.get(["draftGatewayUrl", "draftAdminKey"])
+    ? await chrome.storage.session.get(["draftGatewayUrl", "draftAdminKey", "draftAutoSync"])
     : {};
 
   if (draft.draftGatewayUrl !== undefined) {
@@ -38,23 +48,29 @@ document.addEventListener("DOMContentLoaded", async () => {
   } else if (stored.adminKey) {
     keyEl.value = stored.adminKey;
   }
-  autoEl.checked = stored.autoSync !== false;
+  if (draft.draftAutoSync !== undefined) {
+    autoEl.checked = draft.draftAutoSync !== false;
+  } else {
+    autoEl.checked = stored.autoSync !== false;
+  }
 
   if (stored.lastSyncError) {
     statusEl.textContent = "Error terakhir: " + stored.lastSyncError;
   } else if (stored.lastSyncAt) {
-    statusEl.textContent = "Sync terakhir: " + stored.lastSyncAt;
+    statusEl.textContent = "Sync terakhir (" + String(stored.lastSyncCount || 0) + " cookie): " + stored.lastSyncAt;
   }
 
   const saveDraft = () => {
     if (!chrome.storage.session) return;
     chrome.storage.session.set({
       draftGatewayUrl: urlEl.value,
-      draftAdminKey: keyEl.value
+      draftAdminKey: keyEl.value,
+      draftAutoSync: autoEl.checked
     });
   };
   urlEl.addEventListener("input", saveDraft);
   keyEl.addEventListener("input", saveDraft);
+  autoEl.addEventListener("change", saveDraft);
 
   document.getElementById("sync-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -69,25 +85,31 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
-    let granted = false;
-    try {
-      granted = await chrome.permissions.request({ origins: [check.permPattern] });
-    } catch (err) {
-      statusEl.textContent = "Gagal meminta izin host: " + (err && err.message ? err.message : String(err));
-      return;
-    }
-    if (!granted) {
-      statusEl.textContent = "Izin host untuk " + check.permPattern + " ditolak browser.";
-      return;
-    }
-
+    const alreadyGranted = await chrome.permissions.contains({ origins: [check.permPattern] });
     await chrome.storage.local.set({
       gatewayUrl: check.cleanUrl,
       adminKey,
-      autoSync: autoEl.checked
+      autoSync: autoEl.checked,
+      pendingSyncAfterGrant: !alreadyGranted
     });
     if (chrome.storage.session) {
-      await chrome.storage.session.remove(["draftGatewayUrl", "draftAdminKey"]);
+      await chrome.storage.session.remove(["draftGatewayUrl", "draftAdminKey", "draftAutoSync"]);
+    }
+
+    if (!alreadyGranted) {
+      let granted = false;
+      try {
+        granted = await chrome.permissions.request({ origins: [check.permPattern] });
+      } catch (err) {
+        await chrome.storage.local.set({ pendingSyncAfterGrant: false });
+        statusEl.textContent = "Gagal meminta izin host: " + (err && err.message ? err.message : String(err));
+        return;
+      }
+      if (!granted) {
+        await chrome.storage.local.set({ pendingSyncAfterGrant: false });
+        statusEl.textContent = "Izin host untuk " + check.permPattern + " ditolak browser.";
+        return;
+      }
     }
 
     statusEl.textContent = "Mengirim cookie muse.ai...";

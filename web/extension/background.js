@@ -33,38 +33,11 @@ function isWatchedMuseCookie(cookie) {
   return AUTH_COOKIE_NAMES.has(cookie.name) || cookie.name.startsWith("__Host-");
 }
 
-async function openFloatingPopup() {
-  if (chrome.storage.session) {
-    const { popupWindowId } = await chrome.storage.session.get(["popupWindowId"]);
-    if (typeof popupWindowId === "number") {
-      try {
-        await chrome.windows.update(popupWindowId, { focused: true });
-        return;
-      } catch (_) {
-        // Window was closed; open a fresh floating popup window.
-      }
-    }
-  }
-  const win = await chrome.windows.create({
-    url: chrome.runtime.getURL("popup.html"),
-    type: "popup",
-    width: 390,
-    height: 450,
-    focused: true
-  });
-  if (win && typeof win.id === "number" && chrome.storage.session) {
-    await chrome.storage.session.set({ popupWindowId: win.id });
-  }
-}
-
-chrome.action.onClicked.addListener(() => {
-  openFloatingPopup().catch(() => {});
-});
-
 async function pushCookiesNow() {
   const cfg = await chrome.storage.local.get(["gatewayUrl", "adminKey", "autoSync"]);
   const check = isAllowedGatewayURL(cfg.gatewayUrl);
   if (!check.ok) {
+    await chrome.storage.local.set({ lastSyncError: check.error });
     return { ok: false, error: check.error };
   }
   if (!cfg.adminKey) {
@@ -81,29 +54,43 @@ async function pushCookiesNow() {
     }));
 
   if (payloadCookies.length === 0) {
-    return { ok: false, error: "Belum ada cookie muse.ai yang aktif di Chrome." };
+    const errMsg = "Belum ada cookie muse.ai yang aktif di Chrome.";
+    await chrome.storage.local.set({ lastSyncError: errMsg });
+    return { ok: false, error: errMsg };
   }
 
-  const res = await fetch(check.cleanUrl + "/admin/account/cookies", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Admin-Key": cfg.adminKey
-    },
-    body: JSON.stringify({
-      source: "extension",
-      cookies: payloadCookies
-    })
-  });
+  let res;
+  try {
+    res = await fetch(check.cleanUrl + "/admin/account/cookies", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Key": cfg.adminKey
+      },
+      body: JSON.stringify({
+        source: "extension",
+        cookies: payloadCookies
+      })
+    });
+  } catch (err) {
+    const msg = "Koneksi ke gateway gagal: " + (err && err.message ? err.message : String(err));
+    await chrome.storage.local.set({ lastSyncError: msg });
+    return { ok: false, error: msg };
+  }
+
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    return {
-      ok: false,
-      error: (data.error && data.error.message) || ("HTTP " + String(res.status))
-    };
+    const msg = (data.error && data.error.message) || ("HTTP " + String(res.status));
+    await chrome.storage.local.set({ lastSyncError: msg });
+    return { ok: false, error: msg };
   }
   const now = new Date().toISOString();
-  await chrome.storage.local.set({ lastSyncAt: now, lastSyncError: "" });
+  await chrome.storage.local.set({
+    lastSyncAt: now,
+    lastSyncCount: data.cookie_count || payloadCookies.length,
+    lastSyncError: "",
+    pendingSyncAfterGrant: false
+  });
   return { ok: true, cookieCount: data.cookie_count || payloadCookies.length, syncedAt: now };
 }
 
@@ -119,11 +106,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== ALARM_NAME) return;
   const cfg = await chrome.storage.local.get(["autoSync"]);
   if (cfg.autoSync === false) return;
-  try {
-    await pushCookiesNow();
-  } catch (err) {
-    await chrome.storage.local.set({ lastSyncError: String(err) });
-  }
+  await pushCookiesNow().catch(() => {});
 });
 
 chrome.cookies.onChanged.addListener((changeInfo) => {
@@ -132,12 +115,15 @@ chrome.cookies.onChanged.addListener((changeInfo) => {
   debounceTimer = setTimeout(async () => {
     const cfg = await chrome.storage.local.get(["autoSync"]);
     if (cfg.autoSync === false) return;
-    try {
-      await pushCookiesNow();
-    } catch (err) {
-      await chrome.storage.local.set({ lastSyncError: String(err) });
-    }
+    await pushCookiesNow().catch(() => {});
   }, 5000);
+});
+
+chrome.permissions.onAdded.addListener(async () => {
+  const cfg = await chrome.storage.local.get(["pendingSyncAfterGrant"]);
+  if (cfg.pendingSyncAfterGrant) {
+    await pushCookiesNow().catch(() => {});
+  }
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
