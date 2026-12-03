@@ -510,17 +510,17 @@
 **Interfaces:**
 - Consumes: all `internal/*` packages and `web`
 
-- [ ] **Step 1: Implement `cmd/muse-bridge/main.go` and `cmd/muse-smoke/main.go`**
+- [x] **Step 1: Implement `cmd/muse-bridge/main.go` and `cmd/muse-smoke/main.go`**
   - `cmd/muse-bridge/main.go`: thin entrypoint calling `dnsfix.InstallDefaultResolver`, `config.Load`, `store.Open`, `media.NewManager`, `muse.NewDirectClient`, `session.NewManager`, `api.NewHandler`, starts TLS (`srv.ListenAndServeTLS` when `TLSCertFile`/`TLSKeyFile` are set) or loopback `http.Server`, prints startup banner (listen addr, dashboard URL, first-run keys), starts background media cleanup + session idle sweep goroutines, and handles `SIGINT`/`SIGTERM` graceful shutdown.
   - `cmd/muse-smoke/main.go`: standalone CLI (`go run ./cmd/muse-smoke -cookies "..." [-probe-upload]`) for verifying live `muse.ai` bootstrap, Noise handshake, side chat, text-to-image download, and optional `/fs/write` upload test.
 
-- [ ] **Step 2: Create Termux operational scripts and docs (`scripts/*.sh`, `.env.example`, `README.md`, `docs/ARCHITECTURE.md`)**
+- [x] **Step 2: Create Termux operational scripts and docs (`scripts/*.sh`, `.env.example`, `README.md`, `docs/ARCHITECTURE.md`)**
   - `scripts/start.sh`: acquires `termux-wake-lock` when present, builds if binary missing, launches `muse-bridge` in background writing to `data/gateway.log` + `data/muse-bridge.pid`.
   - `scripts/stop.sh`: stops PID cleanly and releases `termux-wake-unlock` when present.
   - `scripts/termux-boot.sh`: `~/.termux/boot/` template calling `scripts/start.sh`.
   - `README.md` & `.env.example`: Termux install (`pkg install golang resolv-conf termux-api`), build, headless `lyravein-sv-hp` setup (`127.0.0.1:18610` default + Tailscale Serve HTTPS / `MUSE_TLS_CERT`+`MUSE_TLS_KEY` / `ssh -L` & `adb forward` encrypted loopback tunnel guides warning never to pass credentials over plain LAN HTTP), PC Chrome Extension auto-sync setup, Discord bot & VS Code config examples (highlighting `muse-chat` vs `muse-code` models).
 
-- [ ] **Step 3: Run full test suite, `go vet`, and Android/ARM64 cross-compile verification**
+- [x] **Step 3: Run full test suite, `go vet`, and Android/ARM64 cross-compile verification**
   Run:
   - `go test -race ./...`
   - `go vet ./...`
@@ -529,7 +529,7 @@
   - `go build -o /tmp/muse-smoke ./cmd/muse-smoke`
   Expected: All unit/contract tests PASS, `go vet` clean with zero warnings, and both `arm64` builds succeed with zero errors. (Remove `/tmp/muse-bridge-*` / `/tmp/muse-smoke` artifacts after verification.)
 
-- [ ] **Step 4: Check file sizes against Modular Layout (<500 lines/file) and commit**
+- [x] **Step 4: Check file sizes against Modular Layout (<500 lines/file) and commit**
   Run: `wc -l cmd/**/*.go internal/**/*.go web/*.go web/dashboard/* web/extension/*`
   Expected: every Go source file is under ~500 lines and `docs/ARCHITECTURE.md` lists every module.
   ```bash

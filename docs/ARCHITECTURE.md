@@ -4,7 +4,9 @@ Single-account OpenAI-compatible gateway for muse.ai, Pure Go, targeting headles
 
 ## Packages
 
-- `cmd/muse-bridge/`: Thin entrypoint; wires config, DNS fallback, store, upstream client, and HTTP server.
+- `cmd/muse-bridge/`: Thin entrypoint (`main.go`); installs Termux DNS fallback, loads config, wires store/media/muse/session/web/api, runs hourly media prune and idle-session sweep loops, and serves TLS or loopback HTTP with graceful shutdown.
+- `cmd/muse-smoke/`: Standalone CLI for live `muse.ai` verification (cookie bootstrap, Noise tunnel, `chat`/`code` modes, text-to-image download, and optional `/fs/write` probe).
+- `scripts/`: Headless Termux lifecycle scripts (`start.sh`, `stop.sh`, `termux-boot.sh`) managing `termux-wake-lock`, PID files, and `data/gateway.log`.
 - `internal/dnsfix/`: Termux/Android DNS resolver helper; parses `$PREFIX/etc/resolv.conf` when `/etc/resolv.conf` is absent and installs a Go-native `net.Resolver` fallback.
 - `internal/config/`: Layered configuration (env vars over `.env` over `data/config.json`), loopback-default bind with TLS enforcement for non-loopback hosts, crypto-random `API_KEY`/`ADMIN_KEY` generation with `0600` persistence, and the model-to-mode registry (`chat`, `code`, `image`).
 - `internal/store/`: Crash-safe persistence under lock. `account.json`, `sessions.json`, and bounded `responses.json` (response lineage for `previous_response_id`, capped at `maxLogs`, default 500) are written via temp-file-plus-rename with mode `0600`; `requests.jsonl` is an append-only ring log rewritten to its bounded tail (`maxLogs` entries, file capped at `maxLogs*2` lines) with newest-first `ListLogs`. A stable `NodeID` UUID is generated and persisted on first open. Session reads and writes return deep-copy snapshots so callers cannot mutate locked state.
