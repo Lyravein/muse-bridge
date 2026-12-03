@@ -142,22 +142,11 @@ func dialWebSocketOnce(ctx context.Context, rawURL string, opts DialOptions) (*w
 	dialer := &websocket.Dialer{
 		HandshakeTimeout: opts.HandshakeTimeout,
 		NetDialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			cfg := utlsConfigFor(opts.TLSConfig, addr)
 			hello := opts.Hello
 			if hello.Client == "" {
 				hello = utls.HelloChrome_Auto
 			}
-			d := &net.Dialer{Timeout: opts.HandshakeTimeout}
-			raw, err := d.DialContext(ctx, network, addr)
-			if err != nil {
-				return nil, err
-			}
-			uconn := utls.UClient(raw, cfg, hello)
-			if err := uconn.HandshakeContext(ctx); err != nil {
-				_ = raw.Close()
-				return nil, fmt.Errorf("muse: chrome tls handshake: %w", err)
-			}
-			return uconn, nil
+			return dialUTLSHTTP1(ctx, opts.HandshakeTimeout, network, addr, opts.TLSConfig, hello)
 		},
 	}
 	ws, resp, err := dialer.DialContext(ctx, rawURL, nil)

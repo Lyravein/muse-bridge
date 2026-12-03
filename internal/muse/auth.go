@@ -55,6 +55,55 @@ func newAuthClient(st *store.Store) *authClient {
 	return a
 }
 
+// dialUTLSHTTP1 dials addr with a Chrome TLS ClientHello whose ALPN extension
+// is rewritten to http/1.1 only. Without rewriting the preset ClientHelloSpec,
+// utls.HelloChrome_Auto advertises h2 and ignores Config.NextProtos, breaking
+// HTTP/1.1 bootstrap requests and WebSocket upgrades against Cloudflare/hatch.
+func dialUTLSHTTP1(ctx context.Context, timeout time.Duration, network, addr string, baseTLS *tls.Config, hello utls.ClientHelloID) (net.Conn, error) {
+	cfg := utlsConfigFor(baseTLS, addr)
+	d := &net.Dialer{Timeout: timeout}
+	raw, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+
+	var uconn *utls.UConn
+	if spec, err := utls.UTLSIdToSpec(hello); err == nil {
+		filtered := spec.Extensions[:0]
+		sawALPN := false
+		for _, ext := range spec.Extensions {
+			switch e := ext.(type) {
+			case *utls.ALPNExtension:
+				e.AlpnProtocols = []string{"http/1.1"}
+				filtered = append(filtered, e)
+				sawALPN = true
+			case *utls.ApplicationSettingsExtension, *utls.ApplicationSettingsExtensionNew:
+				// ALPS is valid only with HTTP/2; omit for HTTP/1.1 connections.
+				continue
+			default:
+				filtered = append(filtered, ext)
+			}
+		}
+		if !sawALPN {
+			filtered = append(filtered, &utls.ALPNExtension{AlpnProtocols: []string{"http/1.1"}})
+		}
+		spec.Extensions = filtered
+		uconn = utls.UClient(raw, cfg, utls.HelloCustom)
+		if err := uconn.ApplyPreset(&spec); err != nil {
+			_ = raw.Close()
+			return nil, fmt.Errorf("muse: apply utls spec: %w", err)
+		}
+	} else {
+		uconn = utls.UClient(raw, cfg, hello)
+	}
+
+	if err := uconn.HandshakeContext(ctx); err != nil {
+		_ = raw.Close()
+		return nil, fmt.Errorf("muse: chrome tls handshake: %w", err)
+	}
+	return uconn, nil
+}
+
 // transport builds an HTTP/1.1-only transport that dials TLS with a Chrome
 // ClientHello. WebSocket upgrades and bootstrap POSTs must not negotiate h2.
 func (a *authClient) transport() http.RoundTripper {
@@ -63,18 +112,7 @@ func (a *authClient) transport() http.RoundTripper {
 			if a.dialFunc != nil {
 				return a.dialFunc(ctx, network, addr)
 			}
-			cfg := utlsConfigFor(a.tlsConfig, addr)
-			d := &net.Dialer{Timeout: authTimeout}
-			raw, err := d.DialContext(ctx, network, addr)
-			if err != nil {
-				return nil, err
-			}
-			uconn := utls.UClient(raw, cfg, a.hello)
-			if err := uconn.HandshakeContext(ctx); err != nil {
-				_ = raw.Close()
-				return nil, fmt.Errorf("muse: chrome tls handshake: %w", err)
-			}
-			return uconn, nil
+			return dialUTLSHTTP1(ctx, authTimeout, network, addr, a.tlsConfig, a.hello)
 		},
 		ForceAttemptHTTP2: false,
 		MaxIdleConns:      4,

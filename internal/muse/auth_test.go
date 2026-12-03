@@ -215,3 +215,27 @@ func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+func TestAuthClient_ForcesHTTP11AgainstHTTP2Server(t *testing.T) {
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, map[string]any{"vm_id": "vm-h2", "vm_state": "RUNNING", "status": "ok"})
+	}))
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+
+	d, st := newTestDirectClient(t)
+	if err := st.SaveAccount(store.AccountState{Cookies: map[string]string{"hatch_sess": "tok"}}); err != nil {
+		t.Fatalf("SaveAccount: %v", err)
+	}
+	d.auth.baseURL = srv.URL
+	d.auth.tlsConfig = testTLSConfig(t, srv)
+
+	info, _, err := d.auth.session(context.Background(), map[string]string{"hatch_sess": "tok"})
+	if err != nil {
+		t.Fatalf("auth.session against HTTP/2-capable TLS server failed: %v", err)
+	}
+	if info["vm_id"] != "vm-h2" {
+		t.Fatalf("unexpected vm_id: %v", info["vm_id"])
+	}
+}
