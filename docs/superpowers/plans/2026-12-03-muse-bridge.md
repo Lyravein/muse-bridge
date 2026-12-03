@@ -191,22 +191,22 @@
   - `func (r *Reassembler) Feed(plaintext []byte) (*DecodedFrame, error)` (returns `nil, nil` while waiting for remaining chunks of a `chunk_id`)
   - `type DecodedFrame struct { StreamID int32; Kind string; Status int32; Headers map[string]string; Data []byte; EndBody bool; ResetCode int32; ResetReason string }`
 
-- [ ] **Step 1: Add MIT protocol assets from `nikships/muse-cli` and `google.golang.org/protobuf` dependency**
+- [x] **Step 1: Add MIT protocol assets from `nikships/muse-cli` and `google.golang.org/protobuf` dependency**
   Download `desc0.bin`, `desc1.bin`, `routes.json` (commit `e476cd8dcf8f43f1303da7cc590982073d4510ca` from `https://raw.githubusercontent.com/nikships/muse-cli/e476cd8dcf8f43f1303da7cc590982073d4510ca/src/muse_cli/`) into `internal/muse/assets/`, include MIT attribution in `internal/muse/assets/NOTICE`, and run `go get google.golang.org/protobuf@latest`.
 
-- [ ] **Step 2: Write failing tests in `internal/muse/proto_test.go`**
+- [x] **Step 2: Write failing tests in `internal/muse/proto_test.go`**
   - `TestLoadCodec_LoadsDescriptorsAndRoutes`: calls `LoadCodec()`, asserts `LookupRoute("chat.stream")` returns `POST /chat/stream`, `LookupRoute("chat.history")` returns `GET /chat/history`, and `LookupRoute("session.start")` exists.
   - `TestBuildTransportFrame_RoundTripResponse`: constructs a dynamic `ServiceResponse` wrapping a `ServiceFrame` (`stream_id=7`, `response.status=200`, `body="hello"`, `end_body=true`), feeds serialized `NoiseTransportFrame` to `Reassembler.Feed`, asserts `DecodedFrame` matches.
   - `TestReassembler_InterleavedChunks` (Review Focus): splits two `ServiceResponse` payloads across 3 chunks each (`chunk_id=101` and `chunk_id=202`) and feeds them interleaved (`101[0], 202[0], 101[2], 202[1], 101[1], 202[2]`); asserts `Feed` returns `nil` until each `chunk_id` completes and then returns the exact reassembled `DecodedFrame`s without mixing chunks.
 
-- [ ] **Step 3: Run tests to verify failure**
+- [x] **Step 3: Run tests to verify failure**
   Run: `go test ./internal/muse/...`
   Expected: FAIL.
 
-- [ ] **Step 4: Implement `internal/muse/proto.go`**
+- [x] **Step 4: Implement `internal/muse/proto.go`**
   Embed `assets/desc0.bin`, `assets/desc1.bin`, and `assets/routes.json` via `go:embed`. Parse `descriptorpb.FileDescriptorProto` into `protodesc.NewFiles` -> `dynamicpb.NewTypes` to resolve `ingress_rev_proxy.NoiseTransportFrame`, `hatch.noise.ServiceRequest`, `hatch.noise.ServiceResponse`, `hatch.noise.ServiceFrame`, `hatch.noise.ApplicationRequest`, and implement `BuildTransportFrame` and `Reassembler` (map of `chunk_id -> map[int32][]byte`).
 
-- [ ] **Step 5: Update `docs/ARCHITECTURE.md`, run tests, and commit**
+- [x] **Step 5: Update `docs/ARCHITECTURE.md`, run tests, and commit**
   Run: `go test -v ./internal/muse/...`
   Expected: PASS.
   ```bash
