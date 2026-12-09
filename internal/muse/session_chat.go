@@ -231,6 +231,10 @@ func (d *DirectClient) maybeApprove(ctx context.Context, tun Tunnel, events []hi
 		if ev.approvalID == "" {
 			continue
 		}
+		if d.cfg != nil && !d.cfg.AutoApproveEgress {
+			d.setLastError("egress approval skipped (auto-approve disabled): " + ev.approvalID)
+			continue
+		}
 		_, err := tun.CallJSON(ctx, CallRequest{
 			Method:     "egress.approval.decide",
 			PathParams: map[string]string{"approval_id": ev.approvalID},

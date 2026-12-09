@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,8 +28,7 @@ type imageGenRequest struct {
 func (s *server) handleImagesGenerations(w http.ResponseWriter, r *http.Request) {
 	startedAt := time.Now()
 	var req imageGenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeOpenAIError(w, http.StatusBadRequest, "invalid JSON request body", "invalid_request_error", "invalid_json")
+	if !decodeJSONBody(w, r, maxSmallBodyBytes, &req, "invalid JSON request body") {
 		return
 	}
 	prompt := strings.TrimSpace(req.Prompt)
@@ -58,7 +56,13 @@ func (s *server) handleImagesGenerations(w http.ResponseWriter, r *http.Request)
 
 func (s *server) handleImagesEdits(w http.ResponseWriter, r *http.Request) {
 	startedAt := time.Now()
+	r.Body = http.MaxBytesReader(w, r.Body, maxMultipartBytes)
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "multipart upload too large", "invalid_request_error", "payload_too_large")
+			return
+		}
 		writeOpenAIError(w, http.StatusBadRequest, "invalid multipart form data", "invalid_request_error", "invalid_request")
 		return
 	}

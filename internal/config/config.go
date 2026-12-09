@@ -52,6 +52,8 @@ type Config struct {
 	MaxThreadTurns     int
 	MediaRetentionDays int
 	MaxLogEntries      int
+	AutoApproveEgress  bool
+	KeysGenerated      bool
 }
 
 type persistedConfig struct {
@@ -85,6 +87,7 @@ func defaults() *Config {
 		MaxThreadTurns:     DefaultMaxThreadTurns,
 		MediaRetentionDays: DefaultMediaRetention,
 		MaxLogEntries:      DefaultMaxLogEntries,
+		AutoApproveEgress:  true,
 	}
 }
 
@@ -111,7 +114,7 @@ func Load(dataDir string) (*Config, error) {
 	if dataDir == "" {
 		dataDir = "data"
 	}
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("config: create data dir: %w", err)
 	}
 
@@ -141,6 +144,7 @@ func Load(dataDir string) (*Config, error) {
 			return nil, fmt.Errorf("config: generate api key: %w", err)
 		}
 		cfg.APIKey = key
+		cfg.KeysGenerated = true
 	}
 	if cfg.AdminKey == "" {
 		key, err := generateKey("m2a_adm_", 24)
@@ -148,6 +152,7 @@ func Load(dataDir string) (*Config, error) {
 			return nil, fmt.Errorf("config: generate admin key: %w", err)
 		}
 		cfg.AdminKey = key
+		cfg.KeysGenerated = true
 	}
 
 	if err := validateTransport(cfg); err != nil {
@@ -266,6 +271,11 @@ func applyEnv(cfg *Config) {
 			cfg.MediaRetentionDays = n
 		}
 	}
+	if v := os.Getenv("MUSE_AUTO_APPROVE_EGRESS"); v != "" {
+		if b, err := strconv.ParseBool(strings.TrimSpace(v)); err == nil {
+			cfg.AutoApproveEgress = b
+		}
+	}
 }
 
 // loadDotEnv reads simple KEY=VALUE lines and exports them into the process
@@ -324,7 +334,7 @@ func writeAtomic(path string, value any, perm os.FileMode) error {
 		return fmt.Errorf("config: marshal %s: %w", path, err)
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("config: mkdir %s: %w", dir, err)
 	}
 	tmp, err := os.CreateTemp(dir, ".config-*")
@@ -355,6 +365,18 @@ func generateKey(prefix string, entropyBytes int) (string, error) {
 		return "", err
 	}
 	return prefix + hex.EncodeToString(buf), nil
+}
+
+// MaskKey redacts most of an API or admin key for safe startup logging.
+func MaskKey(key string) string {
+	if len(key) <= 12 {
+		return "***"
+	}
+	prefixLen := 8
+	if strings.HasPrefix(key, "m2a_adm_") && len(key) > 16 {
+		prefixLen = 12
+	}
+	return key[:prefixLen] + "..." + key[len(key)-4:]
 }
 
 // Registry of public model names to gateway modes. Model names do not invoke

@@ -57,17 +57,16 @@ func (s *server) handleAdminAccountStatus(w http.ResponseWriter, _ *http.Request
 	snap := s.deps.Client.Status()
 	apiKey, _ := s.currentKeys()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"status":         snap,
-		"api_key":        apiKey,
-		"models":         config.AllModels(),
-		"session_count":  len(s.deps.Sessions.List()),
+		"status":        snap,
+		"api_key":       apiKey,
+		"models":        config.AllModels(),
+		"session_count": len(s.deps.Sessions.List()),
 	})
 }
 
 func (s *server) handleAdminCookies(w http.ResponseWriter, r *http.Request) {
 	var raw json.RawMessage
-	if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
-		writeOpenAIError(w, http.StatusBadRequest, "invalid JSON cookie payload", "invalid_request_error", "invalid_json")
+	if !decodeJSONBody(w, r, maxSmallBodyBytes, &raw, "invalid JSON cookie payload") {
 		return
 	}
 	var envelope struct {
@@ -167,7 +166,14 @@ func (s *server) handleAdminKeysRotate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Target string `json:"target"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	r.Body = http.MaxBytesReader(w, r.Body, maxSmallBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "request body too large", "invalid_request_error", "payload_too_large")
+			return
+		}
+	}
 	target := strings.ToLower(strings.TrimSpace(body.Target))
 	if target == "" {
 		target = "api"

@@ -53,7 +53,7 @@ func NewManager(mediaDir string, retention time.Duration) (*Manager, error) {
 	if mediaDir == "" {
 		mediaDir = "data/media"
 	}
-	if err := os.MkdirAll(mediaDir, 0o755); err != nil {
+	if err := os.MkdirAll(mediaDir, 0o700); err != nil {
 		return nil, fmt.Errorf("media: create dir: %w", err)
 	}
 	return &Manager{dir: mediaDir, retention: retention}, nil
@@ -79,6 +79,10 @@ func (m *Manager) Save(data []byte, mime string) (MediaItem, error) {
 		return MediaItem{}, fmt.Errorf("media: temp file: %w", err)
 	}
 	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return MediaItem{}, fmt.Errorf("media: chmod temp: %w", err)
+	}
 	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return MediaItem{}, fmt.Errorf("media: write temp: %w", err)
@@ -222,7 +226,7 @@ func PublicURL(r *http.Request, publicBase, filename string) string {
 }
 
 func randomName(ext string) (string, error) {
-	buf := make([]byte, 8)
+	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
 	}

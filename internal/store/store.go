@@ -130,7 +130,7 @@ func Open(dataDir string, maxLogs int) (*Store, error) {
 	if maxLogs < 1 {
 		maxLogs = 500
 	}
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("store: create data dir: %w", err)
 	}
 	s := &Store{dataDir: dataDir, maxLogs: maxLogs}
@@ -398,7 +398,7 @@ func writeJSONAtomic(path string, v any) error {
 		return fmt.Errorf("store: marshal %s: %w", path, err)
 	}
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("store: mkdir %s: %w", dir, err)
 	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")

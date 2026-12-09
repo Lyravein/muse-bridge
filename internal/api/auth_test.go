@@ -1,9 +1,11 @@
 package api_test
 
 import (
+	"bytes"
 	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +86,69 @@ func TestAuth_AdminRejectsRemoteCleartextHTTP(t *testing.T) {
 	env.handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("loopback https proxy expected 200, got %d", rec.Code)
+	}
+}
+
+func TestSecurityHeaders_AppliedAcrossRoutes(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Base routes get nosniff, DENY framing, and no-referrer.
+	rec := env.doJSON(http.MethodGet, "/healthz", nil, nil, false)
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("missing X-Content-Type-Options on /healthz: %q", rec.Header().Get("X-Content-Type-Options"))
+	}
+	if rec.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("missing X-Frame-Options on /healthz: %q", rec.Header().Get("X-Frame-Options"))
+	}
+	if rec.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("missing Referrer-Policy on /healthz: %q", rec.Header().Get("Referrer-Policy"))
+	}
+
+	// Dashboard gets strict self-only CSP.
+	req := httptest.NewRequest(http.MethodGet, "/dashboard/", nil)
+	rec = httptest.NewRecorder()
+	env.handler.ServeHTTP(rec, req)
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "default-src 'self'") || !strings.Contains(csp, "frame-ancestors 'none'") {
+		t.Fatalf("unexpected dashboard CSP: %q", csp)
+	}
+
+	// Media serving gets sandboxed CSP.
+	item, err := env.media.Save([]byte("\x89PNG\r\n\x1a\n"), "image/png")
+	if err != nil {
+		t.Fatalf("Save media: %v", err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/v1/media/"+item.Name, nil)
+	rec = httptest.NewRecorder()
+	env.handler.ServeHTTP(rec, req)
+	mediaCSP := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(mediaCSP, "default-src 'none'") || !strings.Contains(mediaCSP, "sandbox") {
+		t.Fatalf("unexpected media CSP: %q", mediaCSP)
+	}
+}
+
+func TestBodySizeLimits_RejectOversizedJSONWith413(t *testing.T) {
+	env := newTestEnv(t)
+	oversized := bytes.Repeat([]byte("a"), (1<<20)+1024)
+	payload := append(append([]byte(`{"prompt":"`), oversized...), []byte(`"}`)...)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/images/generations", bytes.NewReader(payload))
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("Authorization", "Bearer "+env.cfg.APIKey)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	env.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "payload_too_large") {
+		t.Fatalf("/v1/images/generations oversized expected 413 payload_too_large, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/admin/account/cookies", bytes.NewReader(payload))
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("X-Admin-Key", env.cfg.AdminKey)
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	env.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "payload_too_large") {
+		t.Fatalf("/admin/account/cookies oversized expected 413 payload_too_large, got %d: %s", rec.Code, rec.Body.String())
 	}
 }

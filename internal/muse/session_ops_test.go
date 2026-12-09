@@ -172,3 +172,35 @@ func TestSendChat_UsesQueryParamsForHistoryAndNotBody(t *testing.T) {
 		t.Fatalf("expected >=2 chat.history calls, got %d", histCalls)
 	}
 }
+
+func TestMaybeApprove_RespectsAutoApproveEgressConfig(t *testing.T) {
+	codec, err := LoadCodec()
+	if err != nil {
+		t.Fatalf("LoadCodec: %v", err)
+	}
+	up := newNoiseUpstream(t, codec)
+	var decided int
+	up.handle = func(r recordedRequest) (int, []byte, [][2]string) {
+		decided++
+		return 200, []byte(`{"ok":true}`), nil
+	}
+	d, _ := newTestDirectClient(t)
+	tun := mustDial(t, up.url(), codec)
+
+	events := []historyEvent{{seq: 1, approvalID: "appr-1"}}
+
+	d.cfg.AutoApproveEgress = false
+	d.maybeApprove(context.Background(), tun, events)
+	if decided != 0 {
+		t.Fatalf("maybeApprove called egress.approval.decide %d times with AutoApproveEgress=false", decided)
+	}
+	if snap := d.Status(); snap.LastError == "" {
+		t.Fatal("expected LastError note when auto-approve is disabled")
+	}
+
+	d.cfg.AutoApproveEgress = true
+	d.maybeApprove(context.Background(), tun, events)
+	if decided != 1 {
+		t.Fatalf("maybeApprove called egress.approval.decide %d times with AutoApproveEgress=true, want 1", decided)
+	}
+}

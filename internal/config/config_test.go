@@ -29,6 +29,12 @@ func TestLoad_GeneratesAndPersistsKeys(t *testing.T) {
 	if cfg.MediaRetentionDays != 7 {
 		t.Errorf("MediaRetentionDays = %d, want 7", cfg.MediaRetentionDays)
 	}
+	if !cfg.KeysGenerated {
+		t.Error("first Load should set KeysGenerated=true")
+	}
+	if !cfg.AutoApproveEgress {
+		t.Error("AutoApproveEgress should default to true")
+	}
 
 	reloaded, err := Load(dir)
 	if err != nil {
@@ -37,6 +43,9 @@ func TestLoad_GeneratesAndPersistsKeys(t *testing.T) {
 	if reloaded.APIKey != cfg.APIKey || reloaded.AdminKey != cfg.AdminKey {
 		t.Errorf("keys not persisted: first %q/%q, reload %q/%q",
 			cfg.APIKey, cfg.AdminKey, reloaded.APIKey, reloaded.AdminKey)
+	}
+	if reloaded.KeysGenerated {
+		t.Error("reload Load should set KeysGenerated=false")
 	}
 
 	info, err := os.Stat(filepath.Join(dir, "config.json"))
@@ -134,5 +143,43 @@ func TestResolveModel_ChatCodeAndImageModes(t *testing.T) {
 	models := AllModels()
 	if len(models) == 0 {
 		t.Error("AllModels() returned no models")
+	}
+}
+
+func TestLoad_PrivateDataDirAndAutoApproveEgressEnv(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "private-data")
+	t.Setenv("MUSE_AUTO_APPROVE_EGRESS", "false")
+
+	cfg, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.AutoApproveEgress {
+		t.Fatal("AutoApproveEgress = true, want false when MUSE_AUTO_APPROVE_EGRESS=false")
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("Stat data dir: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o700 {
+		t.Fatalf("data dir mode = %o, want 700", perm)
+	}
+}
+
+func TestMaskKey_RedactsSecretMiddle(t *testing.T) {
+	apiKey := "m2a_0123456789abcdef0123456789abcdef0123456789abcdef"
+	maskedAPI := MaskKey(apiKey)
+	if maskedAPI == apiKey || !strings.HasPrefix(maskedAPI, "m2a_0123...") || !strings.HasSuffix(maskedAPI, "cdef") {
+		t.Fatalf("MaskKey(api) = %q", maskedAPI)
+	}
+
+	admKey := "m2a_adm_0123456789abcdef0123456789abcdef0123456789abcdef"
+	maskedAdm := MaskKey(admKey)
+	if maskedAdm == admKey || !strings.HasPrefix(maskedAdm, "m2a_adm_0123...") || !strings.HasSuffix(maskedAdm, "cdef") {
+		t.Fatalf("MaskKey(admin) = %q", maskedAdm)
+	}
+
+	if got := MaskKey("short"); got != "***" {
+		t.Fatalf("MaskKey(short) = %q, want ***", got)
 	}
 }

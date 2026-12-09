@@ -4,7 +4,9 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+umask 077
 mkdir -p data
+chmod 700 data
 
 if [ -f .env ]; then
   set -a
@@ -31,6 +33,8 @@ if [ ! -x ./muse-bridge ]; then
   CGO_ENABLED=0 go build -o ./muse-bridge ./cmd/muse-bridge
 fi
 
+touch data/gateway.log
+chmod 600 data/gateway.log
 nohup ./muse-bridge >> data/gateway.log 2>&1 &
 NEW_PID=$!
 echo "$NEW_PID" > data/muse-bridge.pid

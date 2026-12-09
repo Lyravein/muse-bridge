@@ -29,9 +29,14 @@ func (n *noiseConn) Close() error {
 	return err
 }
 
+const (
+	defaultMaxResponseBytes int64 = 32 << 20
+	maxErrorBodyBytes       int64 = 1 << 20
+)
+
 // CallJSON performs a unary request and decodes a JSON object reply.
 func (n *noiseConn) CallJSON(ctx context.Context, req CallRequest) (map[string]any, error) {
-	raw, _, err := n.exchange(ctx, req)
+	raw, _, err := n.exchange(ctx, req, defaultMaxResponseBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -64,23 +69,24 @@ func (n *noiseConn) Send(ctx context.Context, req CallRequest) (int64, error) {
 // Do performs a unary request and returns the raw body with metadata. A
 // non-2xx application status is reported as an *upstreamError.
 func (n *noiseConn) Do(ctx context.Context, req CallRequest) ([]byte, ResponseMeta, error) {
-	return n.exchange(ctx, req)
+	return n.exchange(ctx, req, defaultMaxResponseBytes)
 }
 
 // Download performs a unary binary request bounded by maxBytes.
 func (n *noiseConn) Download(ctx context.Context, req CallRequest, maxBytes int64) ([]byte, map[string]string, error) {
-	raw, meta, err := n.exchange(ctx, req)
+	limit := maxBytes
+	if limit <= 0 {
+		limit = defaultMaxResponseBytes
+	}
+	raw, meta, err := n.exchange(ctx, req, limit)
 	if err != nil {
 		return nil, nil, err
-	}
-	if maxBytes > 0 && int64(len(raw)) > maxBytes {
-		return nil, nil, fmt.Errorf("muse: %s reply %d bytes exceeds cap %d", req.Method, len(raw), maxBytes)
 	}
 	return raw, meta.Headers, nil
 }
 
-// exchange sends one request and collects its reply body.
-func (n *noiseConn) exchange(ctx context.Context, req CallRequest) ([]byte, ResponseMeta, error) {
+// exchange sends one request and collects its reply body up to maxBytes.
+func (n *noiseConn) exchange(ctx context.Context, req CallRequest, maxBytes int64) ([]byte, ResponseMeta, error) {
 	n.callMu.Lock()
 	defer n.callMu.Unlock()
 
@@ -114,16 +120,34 @@ func (n *noiseConn) exchange(ctx context.Context, req CallRequest) ([]byte, Resp
 			status = int(df.Status)
 			headers = df.Headers
 			if status >= 200 && status < 300 {
+				if maxBytes > 0 && int64(len(body))+int64(len(df.Data)) > maxBytes {
+					_ = n.Close()
+					return nil, ResponseMeta{}, fmt.Errorf("muse: %s reply exceeds cap %d bytes", req.Method, maxBytes)
+				}
 				body = append(body, df.Data...)
-			} else {
-				errBody = append(errBody, df.Data...)
+			} else if int64(len(errBody)) < maxErrorBodyBytes {
+				remaining := int(maxErrorBodyBytes - int64(len(errBody)))
+				chunk := df.Data
+				if len(chunk) > remaining {
+					chunk = chunk[:remaining]
+				}
+				errBody = append(errBody, chunk...)
 			}
 			done = df.EndBody
 		case KindBodyChunk:
 			if status >= 200 && status < 300 {
+				if maxBytes > 0 && int64(len(body))+int64(len(df.Data)) > maxBytes {
+					_ = n.Close()
+					return nil, ResponseMeta{}, fmt.Errorf("muse: %s reply exceeds cap %d bytes", req.Method, maxBytes)
+				}
 				body = append(body, df.Data...)
-			} else {
-				errBody = append(errBody, df.Data...)
+			} else if int64(len(errBody)) < maxErrorBodyBytes {
+				remaining := int(maxErrorBodyBytes - int64(len(errBody)))
+				chunk := df.Data
+				if len(chunk) > remaining {
+					chunk = chunk[:remaining]
+				}
+				errBody = append(errBody, chunk...)
 			}
 			done = df.EndBody
 		case KindReset:

@@ -265,8 +265,7 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 func (s *server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	startedAt := time.Now()
 	var req chatCompletionsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeOpenAIError(w, http.StatusBadRequest, "invalid JSON request body", "invalid_request_error", "invalid_json")
+	if !decodeJSONBody(w, r, maxChatBodyBytes, &req, "invalid JSON request body") {
 		return
 	}
 	nreq, err := normalizeChatRequest(r, req)

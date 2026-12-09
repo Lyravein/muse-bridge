@@ -16,8 +16,7 @@ import (
 func (s *server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	startedAt := time.Now()
 	var req responsesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeOpenAIError(w, http.StatusBadRequest, "invalid JSON request body", "invalid_request_error", "invalid_json")
+	if !decodeJSONBody(w, r, maxChatBodyBytes, &req, "invalid JSON request body") {
 		return
 	}
 

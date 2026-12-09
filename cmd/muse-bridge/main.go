@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -120,14 +121,17 @@ func main() {
 		Addr:              addr,
 		Handler:           rt.Handler,
 		ReadHeaderTimeout: 30 * time.Second,
+		MaxHeaderBytes:    1 << 20,
 	}
 
 	errCh := make(chan error, 1)
 	go func() {
 		log.Printf("muse-bridge listening on %s://%s", scheme, addr)
 		log.Printf("dashboard: %s://%s/dashboard/", scheme, addr)
-		log.Printf("API_KEY:   %s", cfg.APIKey)
-		log.Printf("ADMIN_KEY: %s", cfg.AdminKey)
+		forcePrint := shouldPrintStartupKeys(os.Getenv("MUSE_PRINT_KEYS"))
+		apiLine, adminLine := formatStartupKeyLines(cfg, forcePrint)
+		log.Print(apiLine)
+		log.Print(adminLine)
 		if scheme == "https" {
 			errCh <- srv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
 		} else {
@@ -154,6 +158,19 @@ func main() {
 	if err := srv.Shutdown(shutCtx); err != nil {
 		log.Printf("graceful shutdown error: %v", err)
 	}
+}
+
+func shouldPrintStartupKeys(raw string) bool {
+	v := strings.TrimSpace(raw)
+	return v == "1" || strings.EqualFold(v, "true")
+}
+
+func formatStartupKeyLines(cfg *config.Config, forcePrint bool) (string, string) {
+	if cfg.KeysGenerated || forcePrint {
+		return fmt.Sprintf("API_KEY:   %s", cfg.APIKey), fmt.Sprintf("ADMIN_KEY: %s", cfg.AdminKey)
+	}
+	return fmt.Sprintf("API_KEY:   %s (full keys in %s/config.json; set MUSE_PRINT_KEYS=1 to print)", config.MaskKey(cfg.APIKey), cfg.DataDir),
+		fmt.Sprintf("ADMIN_KEY: %s", config.MaskKey(cfg.AdminKey))
 }
 
 func runMaintenanceLoop(ctx context.Context, rt *runtimeApp) {

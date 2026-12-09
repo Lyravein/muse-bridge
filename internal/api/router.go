@@ -5,6 +5,7 @@ package api
 import (
 	"io/fs"
 	"net/http"
+	"strings"
 	"sync"
 
 	"muse-bridge/internal/config"
@@ -70,5 +71,26 @@ func NewHandler(deps ServerDeps) http.Handler {
 		http.Redirect(w, r, "/dashboard/", http.StatusFound)
 	})
 
-	return mux
+	return withSecurityHeaders(mux)
+}
+
+const (
+	dashboardCSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+	mediaCSP     = "default-src 'none'; img-src 'self'; sandbox"
+)
+
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		switch {
+		case r.URL.Path == "/dashboard" || strings.HasPrefix(r.URL.Path, "/dashboard/"):
+			h.Set("Content-Security-Policy", dashboardCSP)
+		case strings.HasPrefix(r.URL.Path, "/v1/media/"):
+			h.Set("Content-Security-Policy", mediaCSP)
+		}
+		next.ServeHTTP(w, r)
+	})
 }

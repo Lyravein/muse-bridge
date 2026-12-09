@@ -35,8 +35,17 @@ func TestMedia_SaveListPruneAndPublicURL(t *testing.T) {
 	if !strings.HasPrefix(item.Name, "img_") || !strings.HasSuffix(item.Name, ".png") {
 		t.Fatalf("saved name = %q, want img_<hex>.png", item.Name)
 	}
-	if len(item.Name) != len("img_")+16+len(".png") {
-		t.Fatalf("saved name %q lacks 8-hex entropy suffix", item.Name)
+	if len(item.Name) != len("img_")+32+len(".png") {
+		t.Fatalf("saved name %q lacks 16-byte (32-hex) entropy suffix", item.Name)
+	}
+	savedPath, err := m.ResolvePath(item.Name)
+	if err != nil {
+		t.Fatalf("ResolvePath: %v", err)
+	}
+	if info, err := os.Stat(savedPath); err != nil {
+		t.Fatalf("Stat saved media: %v", err)
+	} else if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("saved media perm = %o, want 600", perm)
 	}
 	if item.MIME != "image/png" || item.Bytes != int64(len("png-bytes")) {
 		t.Fatalf("item metadata wrong: %+v", item)

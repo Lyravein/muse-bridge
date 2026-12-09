@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"muse-bridge/internal/config"
@@ -48,5 +49,33 @@ func TestBuildRuntime_WiresAllModulesAndRoutes(t *testing.T) {
 	}
 	if _, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len())); err != nil {
 		t.Fatalf("invalid extension zip: %v", err)
+	}
+}
+
+func TestFormatStartupKeyLines_MasksPersistedKeys(t *testing.T) {
+	cfg := &config.Config{
+		DataDir:       "data",
+		APIKey:        "m2a_0123456789abcdef0123456789abcdef0123456789abcdef",
+		AdminKey:      "m2a_adm_fedcba9876543210fedcba9876543210fedcba9876543210",
+		KeysGenerated: false,
+	}
+
+	apiLine, adminLine := formatStartupKeyLines(cfg, false)
+	if strings.Contains(apiLine, cfg.APIKey) || strings.Contains(adminLine, cfg.AdminKey) {
+		t.Fatalf("persisted keys leaked in startup log: %q / %q", apiLine, adminLine)
+	}
+	if !strings.Contains(apiLine, "config.json") {
+		t.Fatalf("masked apiLine missing config.json hint: %q", apiLine)
+	}
+
+	apiFull, adminFull := formatStartupKeyLines(cfg, true)
+	if !strings.Contains(apiFull, cfg.APIKey) || !strings.Contains(adminFull, cfg.AdminKey) {
+		t.Fatalf("forcePrint should reveal keys: %q / %q", apiFull, adminFull)
+	}
+
+	cfg.KeysGenerated = true
+	apiGen, adminGen := formatStartupKeyLines(cfg, false)
+	if !strings.Contains(apiGen, cfg.APIKey) || !strings.Contains(adminGen, cfg.AdminKey) {
+		t.Fatalf("first-run KeysGenerated should reveal keys: %q / %q", apiGen, adminGen)
 	}
 }

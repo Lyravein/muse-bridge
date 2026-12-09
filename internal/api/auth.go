@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
@@ -118,6 +119,26 @@ func (s *server) requireAdminAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+const (
+	maxChatBodyBytes  int64 = 16 << 20
+	maxSmallBodyBytes int64 = 1 << 20
+	maxMultipartBytes int64 = 36 << 20
+)
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any, invalidMsg string) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeOpenAIError(w, http.StatusRequestEntityTooLarge, "request body too large", "invalid_request_error", "payload_too_large")
+			return false
+		}
+		writeOpenAIError(w, http.StatusBadRequest, invalidMsg, "invalid_request_error", "invalid_json")
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

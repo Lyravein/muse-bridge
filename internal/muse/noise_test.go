@@ -249,3 +249,27 @@ func TestNoiseConn_ConcurrentSendAndCallKeepsStreamsApart(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestNoiseConn_DownloadRejectsOversizedReply(t *testing.T) {
+	codec, err := LoadCodec()
+	if err != nil {
+		t.Fatalf("LoadCodec: %v", err)
+	}
+	up := newNoiseUpstream(t, codec)
+	up.handle = func(r recordedRequest) (int, []byte, [][2]string) {
+		return 200, make([]byte, 4096), [][2]string{{"content-type", "image/png"}}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tun, err := DialNoise(ctx, up.url(), codec, DialOptions{HandshakeTimeout: 5 * time.Second})
+	if err != nil {
+		t.Fatalf("DialNoise: %v", err)
+	}
+	defer tun.Close()
+
+	_, _, err = tun.Download(ctx, CallRequest{Method: "media.raw", PathOverride: "/media/raw/big.png"}, 1024)
+	if err == nil || !strings.Contains(err.Error(), "exceeds cap") {
+		t.Fatalf("Download oversized err = %v, want exceeds cap error", err)
+	}
+}
