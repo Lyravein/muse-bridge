@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"muse-bridge/internal/config"
 	"muse-bridge/internal/session"
 )
 
@@ -68,6 +69,13 @@ func NeedsCorrection(text string, calls []ToolCall, tools []ToolDef, choice Tool
 // NeedsCorrectionWithContext extends NeedsCorrection with knowledge of whether
 // the client already supplied a tool result in this user turn.
 func NeedsCorrectionWithContext(text string, calls []ToolCall, tools []ToolDef, choice ToolChoice, parallel, hasRecentToolOutput bool, parseOrPolicyErr error) (string, bool) {
+	return NeedsCorrectionForMode(config.ModeChat, text, calls, tools, choice, parallel, hasRecentToolOutput, parseOrPolicyErr)
+}
+
+// NeedsCorrectionForMode extends NeedsCorrectionWithContext with gateway mode
+// awareness so code-mode replies that narrate local/cloud VM actions without
+// emitting <muse_tool_call> are rescued via one correction turn.
+func NeedsCorrectionForMode(mode config.Mode, text string, calls []ToolCall, tools []ToolDef, choice ToolChoice, parallel, hasRecentToolOutput bool, parseOrPolicyErr error) (string, bool) {
 	if parseOrPolicyErr != nil {
 		return correctionForViolation(calls, choice, parallel, parseOrPolicyErr), true
 	}
@@ -87,8 +95,13 @@ func NeedsCorrectionWithContext(text string, calls []ToolCall, tools []ToolDef, 
 		return correctionForViolation(calls, normalized, parallel, err), true
 	}
 
-	if len(calls) == 0 && len(tools) > 0 && (looksLikeSandboxRefusal(text) || (!hasRecentToolOutput && looksLikeVMNotFound(text))) {
-		return refusalCorrection(normalized), true
+	if len(calls) == 0 && len(tools) > 0 {
+		if looksLikeSandboxRefusal(text) || (!hasRecentToolOutput && looksLikeVMNotFound(text)) {
+			return refusalCorrection(normalized), true
+		}
+		if mode == config.ModeCode && looksLikeNarratedVMAction(text, hasRecentToolOutput) {
+			return vmExecutionCorrection(normalized), true
+		}
 	}
 	return "", false
 }
@@ -183,8 +196,86 @@ func looksLikeSandboxRefusal(text string) bool {
 	return containsAnyLower(text, refusalPhrases)
 }
 
+func vmExecutionCorrection(choice ToolChoice) string {
+	var b strings.Builder
+	b.WriteString("STOP using your own cloud VM or built-in Muse tools. ")
+	b.WriteString("Your previous reply only announced or ran work in your cloud container without emitting any ")
+	b.WriteString(openMuseTag)
+	b.WriteString(", so nothing happened on the user's local machine. ")
+	b.WriteString("Do NOT invoke any native Muse tool. ")
+	if choice.Mode == ChoiceFunction && choice.ForcedName != "" {
+		b.WriteString("Emit one client tool call named ")
+		b.WriteString(choice.ForcedName)
+		b.WriteString(" inside ")
+	} else {
+		b.WriteString("Emit one or more declared client tool calls inside ")
+	}
+	b.WriteString(openMuseTag)
+	b.WriteString("{\"name\":\"<tool>\",\"arguments\":{...}}")
+	b.WriteString(closeMuseTag)
+	b.WriteString(" right now and stop immediately to wait for [Tool Output (...)].")
+	return b.String()
+}
+
+// narratedVMActionAlways flags replies in code mode that announce an upcoming
+// inspection/action or reference missing tools inside Muse's own container
+// while emitting zero <muse_tool_call> blocks.
+var narratedVMActionAlways = []string{
+	"cek dulu",
+	"saya cek",
+	"aku cek",
+	"akan cek",
+	"isi workspace",
+	"di environment ini",
+	"belum terpasang di environment",
+	"in this environment",
+	"not installed in this environment",
+	"let me check",
+	"let me inspect",
+	"let me create",
+	"let me run",
+	"let me set up",
+	"i'll check",
+	"i will check",
+	"i'll inspect",
+	"i will inspect",
+	"i'll create",
+	"i will create",
+	"i'll run",
+	"i will run",
+	"i'll set up",
+	"i will set up",
+	"checking the workspace",
+}
+
+// narratedVMActionInitial flags first-turn action narration before any client
+// tool has run. Gated by !hasRecentToolOutput so genuine final summaries after
+// real tool calls are never retried.
+var narratedVMActionInitial = []string{
+	"sekarang, sekalian",
+	"sekarang saya",
+	"saya akan membuat",
+	"saya buat struktur",
+	"buat struktur project",
+	"pasang toolchain",
+	"creating the project",
+	"setting up the project",
+	"setting up the ",
+	"scaffolding the ",
+}
+
 func looksLikeVMNotFound(text string) bool {
 	return containsAnyLower(text, vmNotFoundPhrases)
+}
+
+func looksLikeNarratedVMAction(text string, hasRecentToolOutput bool) bool {
+	if containsAnyLower(text, narratedVMActionAlways) {
+		return true
+	}
+	if !hasRecentToolOutput && containsAnyLower(text, narratedVMActionInitial) {
+		return true
+	}
+	return false
 }
 
 func containsAnyLower(text string, phrases []string) bool {

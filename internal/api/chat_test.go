@@ -103,6 +103,62 @@ func TestChatCompletions_ConcurrentSamePrefixBranchesCleanly(t *testing.T) {
 	}
 }
 
+func TestChatCompletions_CodeModeNarratedVMActionCancelsAndRetries(t *testing.T) {
+	env := newTestEnv(t)
+	attempt := 0
+	env.client.sendFn = func(ctx context.Context, sid, prompt string, onBefore func() error, onDelta func(string, bool)) (muse.ChatResult, error) {
+		if onBefore != nil {
+			_ = onBefore()
+		}
+		attempt++
+		if attempt == 1 {
+			text := "Bikin project kalkulator Rust di folder kalkulator sekarang, sekalian saya cek dulu isi workspace dan ketersediaan Cargo."
+			if onDelta != nil {
+				onDelta(text, true)
+			}
+			return muse.ChatResult{Text: text}, nil
+		}
+		text := `<muse_tool_call>{"name":"bash","arguments":{"command":"mkdir -p kalkulator"}}</muse_tool_call>`
+		if onDelta != nil {
+			onDelta(text, true)
+		}
+		return muse.ChatResult{Text: text}, nil
+	}
+
+	payload := map[string]any{
+		"model":    "muse-code",
+		"messages": []any{userMsg("bikin project baru. kalkulator. pake rust.")},
+		"tools": []any{map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name":        "bash",
+				"description": "Run shell command locally",
+				"parameters": map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"command": map[string]any{"type": "string"}},
+					"required":   []string{"command"},
+				},
+			},
+		}},
+	}
+	rec := env.doJSON(http.MethodPost, "/v1/chat/completions", payload, apiHeaders(env), false)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 after rescue retry, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if attempt != 2 {
+		t.Fatalf("expected 2 attempts (initial + rescue retry), got %d", attempt)
+	}
+	env.client.mu.Lock()
+	cancelled := append([]string(nil), env.client.cancelCalls...)
+	env.client.mu.Unlock()
+	if len(cancelled) != 1 {
+		t.Fatalf("expected CancelTurn called once before retry, got %v", cancelled)
+	}
+	if !strings.Contains(rec.Body.String(), `"finish_reason":"tool_calls"`) || !strings.Contains(rec.Body.String(), `"name":"bash"`) {
+		t.Fatalf("expected rescued tool_calls response, got: %s", rec.Body.String())
+	}
+}
+
 func TestChatCompletions_DisconnectDuringSendInvalidatesAndNeverReplays(t *testing.T) {
 	env := newTestEnv(t)
 	env.client.sendFn = func(ctx context.Context, sid, prompt string, onBefore func() error, onDelta func(string, bool)) (muse.ChatResult, error) {

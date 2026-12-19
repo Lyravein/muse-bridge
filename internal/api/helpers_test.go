@@ -29,6 +29,7 @@ type fakeMuseClient struct {
 	startedIDs   []string
 	deletedIDs   []string
 	sendCalls    int
+	cancelCalls  []string
 	imageCalls   int
 	status       muse.StatusSnapshot
 	testConnCall int
@@ -159,6 +160,13 @@ func (f *fakeMuseClient) UploadWorkspaceFile(ctx context.Context, path string, d
 		return f.uploadFn(ctx, path, data)
 	}
 	return muse.ErrUploadUnsupported
+}
+
+func (f *fakeMuseClient) CancelTurn(_ context.Context, sessionID string) error {
+	f.mu.Lock()
+	f.cancelCalls = append(f.cancelCalls, sessionID)
+	f.mu.Unlock()
+	return nil
 }
 
 func (f *fakeMuseClient) Close() error { return nil }

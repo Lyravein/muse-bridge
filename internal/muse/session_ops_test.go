@@ -204,3 +204,17 @@ func TestMaybeApprove_RespectsAutoApproveEgressConfig(t *testing.T) {
 		t.Fatalf("maybeApprove called egress.approval.decide %d times with AutoApproveEgress=true, want 1", decided)
 	}
 }
+
+func TestCancelTurn_SendsChatCancel(t *testing.T) {
+	vm := &fakeVM{}
+	d, _, _ := newSessionTestClient(t, vm)
+	if err := d.CancelTurn(context.Background(), "sess-cancel-1"); err != nil {
+		t.Fatalf("CancelTurn: %v", err)
+	}
+	vm.mu.Lock()
+	got := vm.cancelled
+	vm.mu.Unlock()
+	if got != 1 {
+		t.Fatalf("cancelled = %d, want 1", got)
+	}
+}

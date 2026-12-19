@@ -213,6 +213,25 @@ func pollChat(ctx context.Context, d *DirectClient, tun Tunnel, sessionID, promp
 	}
 }
 
+// CancelTurn asks the upstream VM to stop any in-flight turn in sessionID.
+// Used before sending a bridge correction retry so a rogue cloud VM tool run
+// does not keep executing in the background.
+func (d *DirectClient) CancelTurn(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
+		return nil
+	}
+	return d.run(ctx, func(ctx context.Context, tun Tunnel) error {
+		cancelCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		_, err := tun.CallJSON(cancelCtx, CallRequest{
+			Method:  "chat.cancel",
+			Body:    map[string]any{"session_id": sessionID},
+			Timeout: 5 * time.Second,
+		})
+		return err
+	})
+}
+
 // sendCancel tells the VM to stop the in-flight turn. It uses an independent
 // bounded context so an already-cancelled request still releases the turn.
 func (d *DirectClient) sendCancel(tun Tunnel, sessionID string) {

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"muse-bridge/internal/config"
 )
 
 func call(name string) ToolCall {
@@ -128,6 +130,40 @@ func TestNeedsCorrectionWithContext_VMNotFoundTriggersBeforeToolOutputOnly(t *te
 		_, retryAfterTool := NeedsCorrectionWithContext(reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, true, nil)
 		if retryAfterTool {
 			t.Fatalf("reply %q AFTER tool output must not trigger retry", reply)
+		}
+	}
+}
+
+func TestNeedsCorrectionForMode_RescuesNarratedVMActionInCodeMode(t *testing.T) {
+	for _, reply := range []string{
+		"Bikin project kalkulator Rust di folder kalkulator sekarang, sekalian saya cek dulu isi workspace dan ketersediaan Cargo.",
+		"Cargo belum terpasang di environment ini, jadi saya buat struktur project-nya manual.",
+		"Let me check the workspace and create the Rust project first.",
+	} {
+		corr, retry := NeedsCorrectionForMode(config.ModeCode, reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, false, nil)
+		if !retry {
+			t.Fatalf("ModeCode narrated VM reply %q must trigger retry", reply)
+		}
+		if !strings.Contains(corr, "<muse_tool_call>") || !strings.Contains(strings.ToLower(corr), "cloud vm") {
+			t.Fatalf("unexpected correction prompt: %q", corr)
+		}
+
+		_, chatRetry := NeedsCorrectionForMode(config.ModeChat, reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, false, nil)
+		if chatRetry {
+			t.Fatalf("ModeChat reply %q must not trigger code-mode VM narration retry", reply)
+		}
+	}
+
+	// Conceptual answer and genuine post-tool summary must NOT retry.
+	for _, tc := range []struct {
+		reply     string
+		afterTool bool
+	}{
+		{"Ownership di Rust berarti setiap nilai memiliki satu pemilik pada satu waktu.", false},
+		{"Selesai. Project kalkulator Rust di folder kalkulator sudah selesai dan cargo build berhasil.", true},
+	} {
+		if _, retry := NeedsCorrectionForMode(config.ModeCode, tc.reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, tc.afterTool, nil); retry {
+			t.Fatalf("benign reply %q (afterTool=%v) must not trigger retry", tc.reply, tc.afterTool)
 		}
 	}
 }

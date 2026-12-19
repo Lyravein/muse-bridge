@@ -173,9 +173,12 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 		repairedAny = repairedAny || repaired
 
 		priorAttemptProse := ""
-		if corrPrompt, shouldRetry := tools.NeedsCorrectionWithContext(remText, calls, nreq.Tools, nreq.ToolChoice, nreq.ParallelToolCalls, tools.HasRecentToolOutput(nreq.Turns), parseErr); shouldRetry {
+		if corrPrompt, shouldRetry := tools.NeedsCorrectionForMode(nreq.Mode.Mode, remText, calls, nreq.Tools, nreq.ToolChoice, nreq.ParallelToolCalls, tools.HasRecentToolOutput(nreq.Turns), parseErr); shouldRetry {
 			retried = true
 			priorAttemptProse = emittedProse.String()
+			if canceller, ok := s.deps.Client.(interface{ CancelTurn(context.Context, string) error }); ok {
+				_ = canceller.CancelTurn(ctx, res.MuseSessionID)
+			}
 			chatRes, filter, err = attemptSend(corrPrompt)
 			if err != nil {
 				return err

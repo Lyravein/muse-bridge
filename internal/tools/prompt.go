@@ -137,10 +137,17 @@ func BuildPrompt(opts PromptOptions) string {
 
 	if active && opts.Mode == config.ModeCode && normalizeChoice(opts.ToolChoice).Mode != ChoiceNone {
 		b.WriteString("[Bridge Output Reminder]\n")
-		b.WriteString("Do not check your own cloud VM or say files do not exist locally. Emit <muse_tool_call>{\"name\":\"<tool_name>\",\"arguments\":{...}}</muse_tool_call> to call a client tool on the user's machine.\n\n")
+		b.WriteString("Do not invoke any of your own native/cloud VM tools or inspect/create files in your own container. Emit <muse_tool_call>{\"name\":\"<tool_name>\",\"arguments\":{...}}</muse_tool_call> to call a client tool on the user's machine.\n\n")
 	}
 
 	b.WriteString(renderTurns(convTurns, opts.Turns))
+
+	if active && opts.Mode == config.ModeCode && normalizeChoice(opts.ToolChoice).Mode != ChoiceNone {
+		b.WriteString("[Execution Bridge Rule]\n")
+		b.WriteString("STOP: Do NOT call any of your own built-in/native Muse tools (no shell, bash, file creation, project scaffolding, or workspace check in your cloud VM). Your cloud VM is not the user's computer.\n")
+		b.WriteString("If the request above requires inspecting, creating, editing, or running anything on the user's machine, respond NOW with <muse_tool_call>{\"name\":\"<tool_name>\",\"arguments\":{...}}</muse_tool_call> using ONLY the declared client tools, then stop immediately and wait for [Tool Output (...)]. Never send a progress message without <muse_tool_call>.\n")
+	}
+
 	return strings.TrimRight(b.String(), "\n")
 }
 

@@ -212,4 +212,8 @@ func TestBuildPrompt_CodeModePlacesSystemBeforeToolsAndRemindsBridge(t *testing.
 	if strings.Contains(lower, "only when a listed tool is genuinely needed") {
 		t.Fatalf("code mode auto policy must not use weak reluctance phrasing:\n%s", prompt)
 	}
+	ruleIdx := strings.Index(prompt, "[Execution Bridge Rule]")
+	if ruleIdx <= userIdx {
+		t.Fatalf("expected post-user [Execution Bridge Rule] (%d) after User turn (%d):\n%s", ruleIdx, userIdx, prompt)
+	}
 }
