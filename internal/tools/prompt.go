@@ -143,8 +143,15 @@ func BuildPrompt(opts PromptOptions) string {
 	b.WriteString(renderTurns(convTurns, opts.Turns))
 
 	if active && opts.Mode == config.ModeCode && normalizeChoice(opts.ToolChoice).Mode != ChoiceNone {
+		names := make([]string, 0, len(opts.Tools))
+		for _, t := range opts.Tools {
+			names = append(names, t.Name)
+		}
 		b.WriteString("[Execution Bridge Rule]\n")
-		b.WriteString("STOP: Do NOT call any of your own built-in/native Muse tools (no shell, bash, file creation, project scaffolding, or workspace check in your cloud VM). Your cloud VM is not the user's computer.\n")
+		b.WriteString("STOP: Do NOT call any built-in/native cloud VM tools (no shell, bash, file creation, project scaffolding, or workspace check in the cloud container). The cloud container is not the user's computer.\n")
+		b.WriteString("Declared client tools: ")
+		b.WriteString(strings.Join(names, ", "))
+		b.WriteString("\n")
 		b.WriteString("If the request above requires inspecting, creating, editing, or running anything on the user's machine, respond NOW with <muse_tool_call>{\"name\":\"<tool_name>\",\"arguments\":{...}}</muse_tool_call> using ONLY the declared client tools, then stop immediately and wait for [Tool Output (...)]. Never send a progress message without <muse_tool_call>.\n")
 	}
 

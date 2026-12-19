@@ -173,13 +173,41 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 		repairedAny = repairedAny || repaired
 
 		priorAttemptProse := ""
-		if corrPrompt, shouldRetry := tools.NeedsCorrectionForMode(nreq.Mode.Mode, remText, calls, nreq.Tools, nreq.ToolChoice, nreq.ParallelToolCalls, tools.HasRecentToolOutput(nreq.Turns), parseErr); shouldRetry {
+		if dec := tools.EvaluateCorrection(nreq.Mode.Mode, remText, calls, nreq.Tools, nreq.ToolChoice, nreq.ParallelToolCalls, tools.HasRecentToolOutput(nreq.Turns), parseErr); dec.ShouldRetry {
 			retried = true
 			priorAttemptProse = emittedProse.String()
+			oldMuseID := res.MuseSessionID
 			if canceller, ok := s.deps.Client.(interface{ CancelTurn(context.Context, string) error }); ok {
-				_ = canceller.CancelTurn(ctx, res.MuseSessionID)
+				_ = canceller.CancelTurn(ctx, oldMuseID)
 			}
-			chatRes, filter, err = attemptSend(corrPrompt)
+			retryPrompt := dec.Prompt
+			if dec.ResetSession {
+				_ = s.deps.Sessions.Invalidate(res)
+				_ = s.deps.Client.DeleteSideChat(ctx, oldMuseID)
+				freshRes, freshErr := s.deps.Sessions.StartFresh(ctx, nreq.Scope, string(nreq.Mode.Mode), nreq.Turns)
+				if freshErr != nil {
+					return &turnFailure{
+						httpStatus: http.StatusBadGateway,
+						code:       "upstream_session_error",
+						message:    freshErr.Error(),
+						sseStarted: sseStarted,
+					}
+				}
+				res = freshRes
+				dispatched = false
+				freshBase := tools.BuildPrompt(tools.PromptOptions{
+					Mode:              nreq.Mode.Mode,
+					IsNewSession:      true,
+					TopInstructions:   nreq.TopInstructions,
+					Tools:             nreq.Tools,
+					ToolChoice:        nreq.ToolChoice,
+					ParallelToolCalls: nreq.ParallelToolCalls,
+					IncludeTools:      true,
+					Turns:             res.DeltaTurns,
+				})
+				retryPrompt = freshBase + "\n\n[Retry Override - Strict Tool Call Only]\n" + dec.Prompt + "\nOutput ONLY the <muse_tool_call> tag(s) for the FIRST local step now. No prose, no container execution."
+			}
+			chatRes, filter, err = attemptSend(retryPrompt)
 			if err != nil {
 				return err
 			}

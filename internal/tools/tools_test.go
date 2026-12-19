@@ -216,4 +216,10 @@ func TestBuildPrompt_CodeModePlacesSystemBeforeToolsAndRemindsBridge(t *testing.
 	if ruleIdx <= userIdx {
 		t.Fatalf("expected post-user [Execution Bridge Rule] (%d) after User turn (%d):\n%s", ruleIdx, userIdx, prompt)
 	}
+	if strings.Contains(lower, "you are muse") {
+		t.Fatalf("code mode must not reinforce Muse cloud-agent persona:\n%s", prompt)
+	}
+	if !strings.Contains(prompt[ruleIdx:], "Declared client tools: read_file, terminal") {
+		t.Fatalf("post-user bridge rule must list declared client tools:\n%s", prompt[ruleIdx:])
+	}
 }

@@ -94,6 +94,16 @@ func prefixMatches(turns []Turn, record []store.TurnRecord) bool {
 	return true
 }
 
+// StartFresh forces creation of a brand-new side chat for scope and mode
+// without reusing any existing prefix. Used when retrying a turn whose prior
+// side chat was hijacked by an upstream cloud VM run.
+func (m *Manager) StartFresh(ctx context.Context, scope string, mode string, turns []Turn) (Resolution, error) {
+	if err := ctx.Err(); err != nil {
+		return Resolution{}, err
+	}
+	return m.startFresh(ctx, Resolution{Scope: scope, IsNew: true}, mode, turns)
+}
+
 // startFresh registers a brand-new side chat upstream and persists the record
 // so a crash before Commit still taints it on restart.
 func (m *Manager) startFresh(ctx context.Context, res Resolution, mode string, turns []Turn) (Resolution, error) {

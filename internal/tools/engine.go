@@ -72,38 +72,71 @@ func NeedsCorrectionWithContext(text string, calls []ToolCall, tools []ToolDef, 
 	return NeedsCorrectionForMode(config.ModeChat, text, calls, tools, choice, parallel, hasRecentToolOutput, parseOrPolicyErr)
 }
 
+// CorrectionDecision describes whether a failed turn should retry once and
+// whether the retry must move to a fresh side chat to isolate from an active
+// cloud VM tool execution.
+type CorrectionDecision struct {
+	Prompt       string
+	ShouldRetry  bool
+	ResetSession bool
+}
+
 // NeedsCorrectionForMode extends NeedsCorrectionWithContext with gateway mode
 // awareness so code-mode replies that narrate local/cloud VM actions without
 // emitting <muse_tool_call> are rescued via one correction turn.
 func NeedsCorrectionForMode(mode config.Mode, text string, calls []ToolCall, tools []ToolDef, choice ToolChoice, parallel, hasRecentToolOutput bool, parseOrPolicyErr error) (string, bool) {
+	dec := EvaluateCorrection(mode, text, calls, tools, choice, parallel, hasRecentToolOutput, parseOrPolicyErr)
+	return dec.Prompt, dec.ShouldRetry
+}
+
+// EvaluateCorrection decides whether one internal repair turn should run and
+// whether the retry needs a brand-new side chat (for example when Muse started
+// running native cloud VM tools in the current thread).
+func EvaluateCorrection(mode config.Mode, text string, calls []ToolCall, tools []ToolDef, choice ToolChoice, parallel, hasRecentToolOutput bool, parseOrPolicyErr error) CorrectionDecision {
 	if parseOrPolicyErr != nil {
-		return correctionForViolation(calls, choice, parallel, parseOrPolicyErr), true
+		return CorrectionDecision{
+			Prompt:      correctionForViolation(calls, choice, parallel, parseOrPolicyErr),
+			ShouldRetry: true,
+		}
 	}
 
 	normalized := normalizeChoice(choice)
 	if normalized.Mode == ChoiceNone {
 		if len(calls) > 0 {
 			if strings.TrimSpace(text) == "" {
-				return correctionForViolation(calls, normalized, parallel, ErrPolicyViolation), true
+				return CorrectionDecision{
+					Prompt:      correctionForViolation(calls, normalized, parallel, ErrPolicyViolation),
+					ShouldRetry: true,
+				}
 			}
-			return "", false
+			return CorrectionDecision{}
 		}
-		return "", false
+		return CorrectionDecision{}
 	}
 
 	if err := ValidatePolicy(calls, text, normalized, parallel); err != nil {
-		return correctionForViolation(calls, normalized, parallel, err), true
+		return CorrectionDecision{
+			Prompt:      correctionForViolation(calls, normalized, parallel, err),
+			ShouldRetry: true,
+		}
 	}
 
 	if len(calls) == 0 && len(tools) > 0 {
 		if looksLikeSandboxRefusal(text) || (!hasRecentToolOutput && looksLikeVMNotFound(text)) {
-			return refusalCorrection(normalized), true
+			return CorrectionDecision{
+				Prompt:      refusalCorrection(normalized),
+				ShouldRetry: true,
+			}
 		}
 		if mode == config.ModeCode && looksLikeNarratedVMAction(text, hasRecentToolOutput) {
-			return vmExecutionCorrection(normalized), true
+			return CorrectionDecision{
+				Prompt:       vmExecutionCorrection(normalized),
+				ShouldRetry:  true,
+				ResetSession: true,
+			}
 		}
 	}
-	return "", false
+	return CorrectionDecision{}
 }
 
 func correctionForViolation(calls []ToolCall, choice ToolChoice, parallel bool, cause error) string {

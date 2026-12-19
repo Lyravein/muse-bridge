@@ -106,11 +106,14 @@ func TestChatCompletions_ConcurrentSamePrefixBranchesCleanly(t *testing.T) {
 func TestChatCompletions_CodeModeNarratedVMActionCancelsAndRetries(t *testing.T) {
 	env := newTestEnv(t)
 	attempt := 0
+	var seenSids []string
+	var retryPrompt string
 	env.client.sendFn = func(ctx context.Context, sid, prompt string, onBefore func() error, onDelta func(string, bool)) (muse.ChatResult, error) {
 		if onBefore != nil {
 			_ = onBefore()
 		}
 		attempt++
+		seenSids = append(seenSids, sid)
 		if attempt == 1 {
 			text := "Bikin project kalkulator Rust di folder kalkulator sekarang, sekalian saya cek dulu isi workspace dan ketersediaan Cargo."
 			if onDelta != nil {
@@ -118,6 +121,7 @@ func TestChatCompletions_CodeModeNarratedVMActionCancelsAndRetries(t *testing.T)
 			}
 			return muse.ChatResult{Text: text}, nil
 		}
+		retryPrompt = prompt
 		text := `<muse_tool_call>{"name":"bash","arguments":{"command":"mkdir -p kalkulator"}}</muse_tool_call>`
 		if onDelta != nil {
 			onDelta(text, true)
@@ -153,6 +157,18 @@ func TestChatCompletions_CodeModeNarratedVMActionCancelsAndRetries(t *testing.T)
 	env.client.mu.Unlock()
 	if len(cancelled) != 1 {
 		t.Fatalf("expected CancelTurn called once before retry, got %v", cancelled)
+	}
+	if len(seenSids) != 2 || seenSids[0] == seenSids[1] {
+		t.Fatalf("expected retry on brand-new side chat, got sids=%v", seenSids)
+	}
+	env.client.mu.Lock()
+	deleted := append([]string(nil), env.client.deletedIDs...)
+	env.client.mu.Unlock()
+	if len(deleted) != 1 || deleted[0] != seenSids[0] {
+		t.Fatalf("expected polluted side chat %q deleted, got %v", seenSids[0], deleted)
+	}
+	if !strings.Contains(retryPrompt, "[Retry Override - Strict Tool Call Only]") {
+		t.Fatalf("retry prompt missing strict override marker: %q", retryPrompt)
 	}
 	if !strings.Contains(rec.Body.String(), `"finish_reason":"tool_calls"`) || !strings.Contains(rec.Body.String(), `"name":"bash"`) {
 		t.Fatalf("expected rescued tool_calls response, got: %s", rec.Body.String())

@@ -140,12 +140,12 @@ func TestNeedsCorrectionForMode_RescuesNarratedVMActionInCodeMode(t *testing.T) 
 		"Cargo belum terpasang di environment ini, jadi saya buat struktur project-nya manual.",
 		"Let me check the workspace and create the Rust project first.",
 	} {
-		corr, retry := NeedsCorrectionForMode(config.ModeCode, reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, false, nil)
-		if !retry {
-			t.Fatalf("ModeCode narrated VM reply %q must trigger retry", reply)
+		dec := EvaluateCorrection(config.ModeCode, reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, false, nil)
+		if !dec.ShouldRetry || !dec.ResetSession {
+			t.Fatalf("ModeCode narrated VM reply %q must trigger fresh-session retry, got %+v", reply, dec)
 		}
-		if !strings.Contains(corr, "<muse_tool_call>") || !strings.Contains(strings.ToLower(corr), "cloud vm") {
-			t.Fatalf("unexpected correction prompt: %q", corr)
+		if !strings.Contains(dec.Prompt, "<muse_tool_call>") || !strings.Contains(strings.ToLower(dec.Prompt), "cloud vm") {
+			t.Fatalf("unexpected correction prompt: %q", dec.Prompt)
 		}
 
 		_, chatRetry := NeedsCorrectionForMode(config.ModeChat, reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, false, nil)
@@ -165,6 +165,12 @@ func TestNeedsCorrectionForMode_RescuesNarratedVMActionInCodeMode(t *testing.T) 
 		if _, retry := NeedsCorrectionForMode(config.ModeCode, tc.reply, nil, sampleTools(), ToolChoice{Mode: "auto"}, true, tc.afterTool, nil); retry {
 			t.Fatalf("benign reply %q (afterTool=%v) must not trigger retry", tc.reply, tc.afterTool)
 		}
+	}
+
+	// Parse error should retry in-place without resetting the side chat.
+	parseDec := EvaluateCorrection(config.ModeCode, "<muse_tool_call>{broken", nil, sampleTools(), ToolChoice{Mode: "auto"}, true, false, errParse)
+	if !parseDec.ShouldRetry || parseDec.ResetSession {
+		t.Fatalf("parse error expected ShouldRetry=true ResetSession=false, got %+v", parseDec)
 	}
 }
 
