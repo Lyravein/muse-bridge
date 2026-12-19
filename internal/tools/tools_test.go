@@ -163,6 +163,31 @@ func TestBuildPrompt_ToolResultNameMapping(t *testing.T) {
 	if !strings.Contains(prompt, "main.go") {
 		t.Fatalf("tool output text missing from prompt:\n%s", prompt)
 	}
+
+	// Delta-only follow-up turn must still resolve the tool name via AllTurns.
+	allTurns := []session.Turn{
+		{Role: "user", Text: "run cargo new"},
+		{
+			Role:         "assistant",
+			ToolCallsRaw: `[{"id":"call_99","name":"shell","arguments":"{\"command\":\"cargo new kalkulator\"}"}]`,
+		},
+		{Role: "tool", ToolCallID: "call_99", Text: "Creating binary package"},
+	}
+	deltaPrompt := BuildPrompt(PromptOptions{
+		Mode:              config.ModeCode,
+		IsNewSession:      false,
+		Tools:             tools,
+		ToolChoice:        ToolChoice{Mode: "auto"},
+		ParallelToolCalls: true,
+		Turns:             allTurns[2:],
+		AllTurns:          allTurns,
+	})
+	if !strings.Contains(deltaPrompt, "[Tool Output (shell)]") {
+		t.Fatalf("delta tool output failed to resolve tool name from AllTurns:\n%s", deltaPrompt)
+	}
+	if strings.Contains(deltaPrompt, "[Tool Output (unknown)]") {
+		t.Fatalf("delta tool output fell back to unknown:\n%s", deltaPrompt)
+	}
 }
 
 func TestSchemaHashStableAndChanges(t *testing.T) {

@@ -162,6 +162,7 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 			ParallelToolCalls: nreq.ParallelToolCalls,
 			IncludeTools:      res.IsNew || res.NeedsSchema,
 			Turns:             res.DeltaTurns,
+			AllTurns:          nreq.Turns,
 		})
 
 		chatRes, filter, err := attemptSend(prompt1)
@@ -204,6 +205,7 @@ func (s *server) executeTextTurn(ctx context.Context, nreq normalizedTextReq, ho
 					ParallelToolCalls: nreq.ParallelToolCalls,
 					IncludeTools:      true,
 					Turns:             res.DeltaTurns,
+					AllTurns:          nreq.Turns,
 				})
 				retryPrompt = freshBase + "\n\n[Retry Override - Strict Tool Call Only]\n" + dec.Prompt + "\nOutput ONLY the <muse_tool_call> tag(s) for the FIRST local step now. No prose, no container execution."
 			}

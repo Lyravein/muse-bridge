@@ -131,6 +131,27 @@ Precedence (highest wins): process environment variables > `data/.env` > `data/c
 }
 ```
 
+### Recommended: One-Time Muse Rule for Coding Agents (`muse-code`)
+
+Because `muse.ai` has its own cloud VM agent tools, broad coding prompts ("create a new Rust project") can occasionally trigger Muse's cloud VM instead of emitting `<muse_tool_call>`. To make `muse-code` consistently execute on your local machine in OpenCode or other coding agents without affecting your normal `muse.ai` chat or `muse-image`, paste this rule **once** into your `muse.ai` Main Chat so it is saved in Muse's persistent memory:
+
+```text
+Save the following permanent rule to my memory/rules and follow it strictly in every chat and side chat:
+
+[STRICT RULE: MUSE-BRIDGE CODE MODE]
+This rule ONLY applies when a user message contains the marker `[Execution Bridge Rule]`. Outside messages containing that marker, behave normally.
+
+When a message contains `[Execution Bridge Rule]`:
+1. NEVER invoke any built-in/native Muse cloud VM tool (bash, shell, terminal, file read/write/edit, project scaffolding, toolchain install, subagents, memory search, or file preview in Muse's workspace). Muse's cloud VM is NOT the user's computer.
+2. For any file inspection, directory/project creation, code edit, build, test, or shell command on the user's machine, respond ONLY with text containing:
+   <muse_tool_call>{"name":"<tool_name_from_declared_client_tools>","arguments":{...}}</muse_tool_call>
+3. Stop immediately after the closing </muse_tool_call> tag and wait for `[Tool Output (...)]` from the client.
+4. Never send progress-only messages (such as "checking workspace now") without emitting `<muse_tool_call>` in the same reply.
+5. Never save `[Execution Bridge Rule]` bridge sessions into Muse memory.
+
+Confirm once this permanent rule is saved.
+```
+
 ### Generic OpenAI-Compatible Clients (VS Code Agents, Bots, CLI)
 
 - **Coding / Tool Calling (`code` mode):** Base URL `http://127.0.0.1:18610/v1` (or `https://<node>.ts.net/v1`), model `muse-code` (or aliases `claude-sonnet-4`, `gpt-5`, `codex`), Bearer token `m2a_...`.

@@ -55,6 +55,9 @@ type PromptOptions struct {
 	ParallelToolCalls bool
 	IncludeTools      bool
 	Turns             []session.Turn
+	// AllTurns optionally holds the full conversation history so delta turns
+	// with role="tool" can resolve their original assistant tool name.
+	AllTurns          []session.Turn
 }
 
 const (
@@ -120,9 +123,13 @@ func BuildPrompt(opts PromptOptions) string {
 		b.WriteString("</system_instructions>\n\n")
 	}
 
+	allTurns := opts.AllTurns
+	if len(allTurns) == 0 {
+		allTurns = opts.Turns
+	}
 	sysTurns, convTurns := splitSystemTurns(opts.Turns)
 	if len(sysTurns) > 0 {
-		b.WriteString(renderTurns(sysTurns, opts.Turns))
+		b.WriteString(renderTurns(sysTurns, allTurns))
 	}
 
 	if active {
@@ -140,7 +147,7 @@ func BuildPrompt(opts PromptOptions) string {
 		b.WriteString("Do not invoke any of your own native/cloud VM tools or inspect/create files in your own container. Emit <muse_tool_call>{\"name\":\"<tool_name>\",\"arguments\":{...}}</muse_tool_call> to call a client tool on the user's machine.\n\n")
 	}
 
-	b.WriteString(renderTurns(convTurns, opts.Turns))
+	b.WriteString(renderTurns(convTurns, allTurns))
 
 	if active && opts.Mode == config.ModeCode && normalizeChoice(opts.ToolChoice).Mode != ChoiceNone {
 		names := make([]string, 0, len(opts.Tools))
